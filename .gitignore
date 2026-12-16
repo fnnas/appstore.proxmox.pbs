@@ -1,0 +1,42 @@
+# Editor and OS metadata
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local source checkouts, build caches and packages
+/upstream/
+/.build/
+/dist/
+/target/
+*.fpk
+*.fpk.sha256
+*.build-source.tar.gz
+*.deb
+
+# Test environments and reports
+__pycache__/
+*.py[cod]
+/.venv/
+.pytest_cache/
+/test-results/
+/playwright-report/
+
+# Local credentials and signing material
+.env
+.env.*
+!.env.example
+/secrets/
+/certs/
+*.key
+*.p12
+*.pfx
+
+# Temporary files
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+*~
