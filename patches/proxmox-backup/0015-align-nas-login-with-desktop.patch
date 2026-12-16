@@ -1,0 +1,94 @@
+diff --git a/src/nas-login.html b/src/nas-login.html
+new file mode 100644
+index 0000000..7ef5546
+--- /dev/null
++++ b/src/nas-login.html
+@@ -0,0 +1,63 @@
++<!doctype html>
++<html lang="{lang}">
++<head>
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width,initial-scale=1">
++<title>Proxmox Backup Server</title>
++<style>
++* {{ box-sizing:border-box }}
++body {{
++    margin:0; min-height:100vh; min-height:100dvh; padding:16px; display:flex;
++    background:#f3f5f9;
++    color:#202737; font:14px/1.55 system-ui,sans-serif; text-align:center;
++}}
++main {{
++    margin:auto; width:min(400px,100%); min-width:0; padding:36px 35px 30px;
++    background:white; border:1px solid #e6eaf1; border-radius:24px;
++    box-shadow:0 12px 40px #0b183710;
++}}
++svg {{ display:block; margin:auto; width:68px; height:68px }}
++h1 {{ margin:14px 0 28px; font-size:19px; font-weight:600 }}
++.account {{
++    display:flex; align-items:center; justify-content:center; gap:12px;
++    padding:16px; min-height:72px; background:#f3f6fb; border:1px solid #eaf0f8;
++    border-radius:12px; font-size:16px; font-weight:600;
++}}
++span {{ flex:none; width:36px; line-height:36px; border-radius:50%; background:#3976d8; color:white }}
++bdi {{ overflow-wrap:anywhere }}
++p {{ margin:16px 0 28px; color:#556178 }}
++button {{
++    width:100%; min-height:54px; border:none; border-radius:10px; padding:10px;
++    background:#0066f5; color:white; font:inherit; font-size:16px; font-weight:600; cursor:pointer;
++}}
++button:hover {{ background:#005bdc }}
++a {{ display:inline-block; margin-top:12px; padding:4px; color:#2263bd; text-decoration:none }}
++a:hover {{ text-decoration:underline }}
++:focus-visible {{ outline:2px solid #73aaff; outline-offset:3px }}
++@media (max-height:520px), (max-width:420px) {{
++    body {{ padding:10px }}
++    main {{ padding:18px; border-radius:22px }}
++    svg {{ width:46px; height:46px }}
++    h1,p {{ margin:8px 0 14px }}
++    .account {{ min-height:54px; padding:8px }}
++    button {{ min-height:44px }}
++    a {{ margin-top:6px }}
++}}
++</style>
++</head>
++<body>
++<main>
++    <svg aria-hidden="true" viewBox="0 0 64 64">
++        <path fill="#e57000" d="M0 13Q8 8 14 15L30 33 14 51Q8 58 0 53L18 33Z M64 13Q56 8 50 15L34 33 50 51Q56 58 64 53L46 33Z"/>
++        <path fill="#212936" d="M15 10H27L32 16 37 10H49L32 29ZM15 56H27L32 50 37 56H49L32 37Z"/>
++    </svg>
++    <h1>Proxmox Backup Server</h1>
++    <div class="account"><span aria-hidden="true">{initial}</span><bdi>{name}</bdi></div>
++    <p>{hint}</p>
++    <form method="post" action="{prefix}/_nas/login?form={form}">
++        <button type="submit" autofocus>{nas}</button>
++    </form>
++    <a href="{prefix}/?local=1">{local}</a>
++</main>
++</body>
++</html>
+diff --git a/src/package.rs b/src/package.rs
+index 995ef5b..72ea0f7 100644
+--- a/src/package.rs
++++ b/src/package.rs
+@@ -249,7 +249,19 @@ fn default_login(account: &Identity, headers: &HeaderMap, form: &str) -> Respons
+         "ko-KR" => ("현재 NAS 使用者計定으로 들어가기", "PBS 計定으로 들어가기"),
+         _ => ("Continue with the current NAS account", "Sign in with a PBS account"),
+     };
+-    html(format!(r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Proxmox Backup Server</title><style>body{{margin:0;background:#f1f5f9;color:#172033;font:16px system-ui}}main{{max-width:30rem;margin:12vh auto;padding:2rem;background:white;border:1px solid #d4dce7;border-radius:10px}}h1{{margin:0 0 1rem;font-size:1.5rem}}button{{font:inherit;color:white;background:#185abd;border:0;border-radius:6px;padding:.65rem 1rem;cursor:pointer}}a{{color:#174b9f}}</style></head><body><main><h1>Proxmox Backup Server</h1><p>{}</p><form method="post" action="{PREFIX}/_nas/login?form={form}"><button autofocus>{nas}</button></form><p><a href="{PREFIX}/?local=1">{local}</a></p></main></body></html>"#, escape(&account.name)))
++    let hint = match lang {
++        "zh-CN" => "确认使用此 NAS 账号登录？",
++        "zh-TW" => "確認使用此 NAS 帳號登入？",
++        "ja-JP" => "この NAS アカウントで Proxmox Backup Server にログインしますか？",
++        "ko-KR" => "이 NAS 計定으로 Proxmox Backup Server에 들어가겠습니까?",
++        _ => "Sign in to Proxmox Backup Server with this NAS account?",
++    };
++    let initial = account.name.trim().chars().next().unwrap_or('?');
++    html(format!(
++        include_str!("nas-login.html"),
++        lang = lang, prefix = PREFIX, form = form, nas = nas, local = local, hint = hint,
++        name = escape(&account.name), initial = escape(&initial.to_string()),
++    ))
+ }
+ 
+ pub fn gateway(headers: &HeaderMap) -> bool { headers.contains_key(GATEWAY_HEADER) }

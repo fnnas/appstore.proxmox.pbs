@@ -1,0 +1,268 @@
+diff --git a/src/bin/proxmox-backup-proxy.rs b/src/bin/proxmox-backup-proxy.rs
+index cd27bfd..646ab4e 100644
+--- a/src/bin/proxmox-backup-proxy.rs
++++ b/src/bin/proxmox-backup-proxy.rs
+@@ -263,7 +263,6 @@ async fn run() -> Result<(), Error> {
+     config = config.privileged_addr(std::os::unix::net::SocketAddr::from_pathname(pbs_buildcfg::rundir!("/api.sock"))?);
+     let rest_server = Arc::new(RestServer::new(config));
+     let gateway_server = Arc::clone(&rest_server);
+-    let redirector = Redirector::new();
+     proxmox_rest_server::init_worker_tasks(
+         pbs_buildcfg::PROXMOX_BACKUP_LOG_DIR_M!().into(),
+         file_opts,
+@@ -309,26 +308,24 @@ async fn run() -> Result<(), Error> {
+         Ok(Value::Null)
+     })?;
+ 
+-    let connections = proxmox_rest_server::connection::AcceptBuilder::new()
++    package::init_direct(move |listener| {
++        let rest_server = Arc::clone(&rest_server);
++        let redirector = Redirector::new();
++        let connections = proxmox_rest_server::connection::AcceptBuilder::new()
+         .debug(tracing::enabled!(tracing::Level::DEBUG))
+         .rate_limiter_lookup(Arc::new(lookup_rate_limiter))
+         .tcp_keepalive_time(PROXMOX_BACKUP_TCP_KEEPALIVE_TIME);
+ 
+-    let server = proxmox_daemon::server::create_daemon(
+-        ([0, 0, 0, 0, 0, 0, 0, 0], 8007).into(),
+-        move |listener| {
+-            std::fs::write(pbs_buildcfg::rundir!("/direct.ready"), b"8007\n")?;
+-            let (mut secure_connections, mut insecure_connections) =
+-                connections.accept_tls_optional(listener, acceptor);
+-
+-            Ok(async {
+-                proxmox_systemd::notify::SystemdNotify::Ready.notify()?;
++        let (mut secure_connections, mut insecure_connections, handle) =
++            connections.controlled_tls(listener, Arc::clone(&acceptor));
++        tokio::spawn(async move {
+ 
+                 let secure_server = async move {
+                     let graceful = GracefulShutdown::new();
+                     loop {
+                         tokio::select! {
+-                            Some(conn) = secure_connections.next() => {
++                            next = secure_connections.next() => {
++                                let Some(conn) = next else { break };
+                                 match conn {
+                                     Ok(conn) => {
+                                         match rest_server.api_service(&conn) {
+@@ -357,7 +354,8 @@ async fn run() -> Result<(), Error> {
+                     let graceful = GracefulShutdown::new();
+                     loop {
+                         tokio::select! {
+-                            Some(conn) = insecure_connections.next() => {
++                            next = insecure_connections.next() => {
++                                let Some(conn) = next else { break };
+                                 match conn {
+                                     Ok(conn) => {
+                                         let redirect_service = redirector.redirect_service();
+@@ -395,10 +393,9 @@ async fn run() -> Result<(), Error> {
+                 }
+ 
+                 Ok::<(), Error>(())
+-            })
+-        },
+-        Some(pbs_buildcfg::PROXMOX_BACKUP_PROXY_PID_FN),
+-    );
++        });
++        handle
++    });
+ 
+     proxmox_rest_server::write_pid(pbs_buildcfg::PROXMOX_BACKUP_PROXY_PID_FN)?;
+ 
+@@ -432,15 +429,7 @@ async fn run() -> Result<(), Error> {
+     start_traffic_control_updater();
+ 
+     let gateway = package::serve_unix(&gateway_server, "/var/apps/appstore.proxmox.pbs/target/app.sock", 1);
+-    let direct = async {
+-        if std::fs::read_to_string(package::CONFIGURED_PORT).is_ok_and(|v| v.trim() == "on") {
+-            if let Err(err) = server.await {
+-                log::error!("Direct HTTPS listener on port 8007: {err}");
+-            }
+-        }
+-        Ok::<(), Error>(())
+-    };
+-    tokio::try_join!(gateway, direct)?;
++    gateway.await?;
+     log::info!("server shutting down, waiting for active workers to complete");
+     proxmox_rest_server::last_worker_future().await;
+     log::info!("done - exit server");
+diff --git a/src/package.rs b/src/package.rs
+index 03322a9..30f8dc3 100644
+--- a/src/package.rs
++++ b/src/package.rs
+@@ -16,6 +16,63 @@ use tokio::net::UnixListener;
+ 
+ pub const PREFIX: &str = "/app/appstore-proxmox-pbs";
+ pub const CONFIGURED_PORT: &str = configdir!("/direct-port");
++
++type ListenerFactory = Box<dyn Fn(tokio::net::TcpListener) -> tokio::task::AbortHandle + Send>;
++struct Direct {
++    start: ListenerFactory,
++    task: Option<tokio::task::AbortHandle>,
++    error: Option<String>,
++}
++
++static DIRECT: std::sync::OnceLock<std::sync::Mutex<Direct>> = std::sync::OnceLock::new();
++
++fn save_direct(enabled: bool) -> std::io::Result<()> {
++    let tmp = configdir!("/direct-port.new");
++    std::fs::write(tmp, if enabled { "on\n" } else { "off\n" })?;
++    std::fs::rename(tmp, CONFIGURED_PORT)
++}
++
++impl Direct {
++    fn change(&mut self, enable: bool) -> Result<(), Error> {
++        if !enable {
++            save_direct(false)?;
++            if let Some(task) = self.task.take() {
++                task.abort();
++            }
++            return Ok(());
++        }
++        if self.task.is_some() {
++            return Ok(());
++        }
++        let socket = std::net::TcpListener::bind("[::]:8007")?;
++        socket.set_nonblocking(true)?;
++        let listener = tokio::net::TcpListener::from_std(socket)?;
++        save_direct(true)?;
++        self.task = Some((self.start)(listener));
++        Ok(())
++    }
++
++    fn apply(&mut self, enable: bool) {
++        self.error = self.change(enable).err().map(|err| {
++            let mut message = format!("HTTPS 8007: {err:#}");
++            if enable {
++                if let Err(rollback) = save_direct(false) {
++                    message.push_str(&format!(" (config/direct-port: {rollback})"));
++                }
++            }
++            log::error!("{message}");
++            message
++        });
++    }
++}
++
++pub fn init_direct(start: impl Fn(tokio::net::TcpListener) -> tokio::task::AbortHandle + Send + 'static) {
++    let mut direct = Direct { start: Box::new(start), task: None, error: None };
++    if std::fs::read_to_string(CONFIGURED_PORT).is_ok_and(|v| v.trim() == "on") {
++        direct.apply(true);
++    }
++    assert!(DIRECT.set(std::sync::Mutex::new(direct)).is_ok());
++}
+ pub const DATASTORES: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/datastores";
+ const ADMIN_OWNER: &str = configdir!("/nas-admin");
+ const NAS_HEADER: &str = "x-pbs-package-nas-user";
+@@ -233,36 +290,24 @@ pub fn request_hook(req: &mut Request<Incoming>, mode: u8) -> Result<Option<Resp
+                 (&Method::POST, "/_nas/direct/disable") => Some("off"),
+                 _ => return Ok(Some(response(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed."))),
+             };
+-            let status_url = format!("{PREFIX}/_nas/direct");
+-            let enabled = Path::new(pbs_buildcfg::rundir!("/direct.ready")).is_file();
+-            let (title, yes, no, on, off, back, applying, conflict) = match language(headers) {
+-                "zh-CN" => ("直连 HTTPS", "启用端口", "关闭端口", "已监听 8007", "监听已关闭", "返回 PBS", "正在应用设置", "端口未能启动"),
+-                "zh-TW" => ("直連 HTTPS", "啟用連接埠", "關閉連接埠", "已監聽 8007", "監聽已關閉", "返回 PBS", "正在套用設定", "連接埠無法啟動"),
+-                "ja-JP" => ("HTTPS 直結", "ポートを開く", "ポートを閉づ", "8007 を待受中", "待受停止中", "PBS へ戻る", "設定を適用中にて候", "ポートを開けませなんだ"),
+-                "ko-KR" => ("HTTPS 直接接續", "포구 열기", "포구 닫기", "8007번 포구를 聽取중", "聽取를 中止했습니다", "PBS로 돌아가기", "設定을 適用합니다", "포구를 열수 없습니다"),
+-                _ => ("Direct HTTPS", "Enable listener", "Disable listener", "Listening on 8007", "Listener disabled", "Back to PBS", "Applying settings", "The listener could not start"),
++            let Some(controller) = DIRECT.get() else {
++                return Ok(Some(response(StatusCode::SERVICE_UNAVAILABLE, "Proxy unavailable")));
+             };
++            let mut direct = controller.lock().unwrap();
+             if let Some(setting) = command {
+                 if one_header(headers, "sec-fetch-site") != Some("same-origin") {
+                     return Ok(Some(response(StatusCode::FORBIDDEN, "Same-origin action required.")));
+                 }
+-                let output = std::fs::OpenOptions::new().create(true).truncate(true).write(true)
+-                    .open(pbs_buildcfg::rundir!("/port-change.log"))?;
+-                std::thread::spawn(move || {
+-                    std::thread::sleep(std::time::Duration::from_millis(500));
+-                    let _ = std::process::Command::new("/var/apps/appstore.proxmox.pbs/cmd/main")
+-                        .arg("configure").env("wizard_pbs_direct", setting).env_remove("TRIM_TEMP_LOGFILE")
+-                        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null())
+-                        .stderr(output).status();
+-                });
+-                return Ok(Some(html(format!(r#"<!doctype html><meta charset="utf-8"><title>{title}</title><p>{applying}</p><a href="{status_url}">{title}</a>"#))));
++                direct.apply(setting == "on");
+             }
+-            let state = if enabled { on } else { off };
+-            let (action, button) = if enabled { ("disable", no) } else { ("enable", yes) };
+-            let failed = std::fs::read_to_string(pbs_buildcfg::rundir!("/port-change.log"))
+-                .is_ok_and(|log| log.contains("could not start"));
+-            let message = if failed { conflict } else { "" };
+-            return Ok(Some(html(format!(r#"<!doctype html><meta charset="utf-8"><title>{title}</title><p>{state}</p><p>{message}</p><form method="post" action="{status_url}/{action}"><button>{button}</button></form><p><a href="{PREFIX}/">{back}</a></p>"#))));
++            let data = serde_json::json!({
++                "enabled": direct.task.is_some(),
++                "error": direct.error,
++            });
++            return Ok(Some(Response::builder()
++                .header(header::CACHE_CONTROL, "private, no-store")
++                .header(header::CONTENT_TYPE, "application/json")
++                .body(data.to_string().into())?));
+         }
+         if stripped == "/" && query == "local=1" && !local_scope && *req.method() == Method::GET {
+             let scope = Ticket::new("PBS-NAS-LOCAL", &account.userid)?.sign(&session_key(), None)?;
+diff --git a/www/MainView.js b/www/MainView.js
+index ebb49bf..c02368d 100644
+--- a/www/MainView.js
++++ b/www/MainView.js
+@@ -289,7 +289,56 @@ Ext.define('PBS.MainView', {
+                             iconCls: 'fa fa-plug',
+                             hidden: !window.pbsPackagePrefix,
+                             text: 'HTTPS 8007',
+-                            handler: () => window.location.assign(`${window.pbsPackagePrefix}/_nas/direct`),
++                            handler: () => {
++                                const endpoint = `${window.pbsPackagePrefix}/_nas/direct`;
++                                const locale = navigator.language.toLowerCase().split('-')[0];
++                                const [label, busy] = ({
++                                    zh: /TW|HK|Hant/i.test(navigator.language)
++                                        ? ['啟用 HTTPS 監聽', '連接埠 8007 已被佔用']
++                                        : ['启用 HTTPS 监听', '端口 8007 已被占用'],
++                                    ja: ['HTTPS の待受を行ふ', 'ポート 8007 は使用中にて候'],
++                                    ko: ['HTTPS 聽取 켜기', '8007번 포구는 이미 使用중입니다'],
++                                })[locale] || ['Enable HTTPS listener', 'Port 8007 is already in use'];
++                                let enabled = false;
++                                const win = Ext.create('Ext.window.Window', {
++                                    title: 'HTTPS 8007', modal: true, bodyPadding: 14,
++                                    width: Math.min(410, Ext.getBody().getViewSize().width - 24),
++                                    layout: 'anchor',
++                                    items: [
++                                        { xtype: 'checkbox', boxLabel: label, disabled: true },
++                                        { xtype: 'component', itemId: 'reason', anchor: '100%',
++                                          style: 'color:var(--pwt-color-error, #c44);overflow-wrap:anywhere' },
++                                    ],
++                                });
++                                const toggle = win.down('checkbox');
++                                const reason = win.down('#reason');
++                                const update = async (action = '') => {
++                                    toggle.disable();
++                                    let message = '';
++                                    try {
++                                        const res = await fetch(endpoint + action, {
++                                            method: action ? 'POST' : 'GET', cache: 'no-store',
++                                        });
++                                        if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
++                                        const data = await res.json();
++                                        enabled = data.enabled;
++                                        message = data.error || '';
++                                        if (message.includes('os error 98')) message = busy;
++                                    } catch (err) {
++                                        message = err.message;
++                                        if (!action) return reason.destroyed || reason.update(Ext.String.htmlEncode(message));
++                                    }
++                                    if (win.destroyed) return;
++                                    toggle.suspendEvent('change');
++                                    toggle.setValue(enabled);
++                                    toggle.resumeEvent('change');
++                                    reason.update(Ext.String.htmlEncode(message));
++                                    toggle.enable();
++                                };
++                                toggle.on('change', (_, value) => update(value ? '/enable' : '/disable'));
++                                win.show();
++                                update();
++                            },
+                         },
+                         '-',
+                         {

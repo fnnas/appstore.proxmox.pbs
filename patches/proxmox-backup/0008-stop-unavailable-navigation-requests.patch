@@ -1,0 +1,428 @@
+diff --git a/www/Dashboard.js b/www/Dashboard.js
+index c30dd9e..6deaf65 100644
+--- a/www/Dashboard.js
++++ b/www/Dashboard.js
+@@ -65,28 +65,6 @@ Ext.define('PBS.Dashboard', {
+             }
+         },
+ 
+-        updateRepositoryStatus: function (store, records, success) {
+-            if (!success) {
+-                return;
+-            }
+-            let me = this;
+-            let view = me.getView();
+-            view.down('#repositoryStatus').setRepositoryInfo(records[0].data['standard-repos']);
+-        },
+-
+-        updateSubscription: function (store, records, success) {
+-            if (!success) {
+-                return;
+-            }
+-            let me = this;
+-            let view = me.getView();
+-            let status = records[0].data.status || 'unknown';
+-            // 2 = all good, 1 = different levels, 0 = none
+-            let subscriptionActive = status.toLowerCase() === 'active';
+-            let subStatus = status.toLowerCase() === 'active' ? 2 : 0;
+-            me.lookup('subscription').setSubStatus(subStatus);
+-            view.down('#repositoryStatus').setSubscriptionStatus(subscriptionActive);
+-        },
+ 
+         updateTasks: function (store, records, success) {
+             if (!success) {
+@@ -162,36 +140,6 @@ Ext.define('PBS.Dashboard', {
+         },
+ 
+         stores: {
+-            repositories: {
+-                storeid: 'dash-repositories',
+-                type: 'update',
+-                interval: 15000,
+-                autoStart: true,
+-                autoLoad: true,
+-                autoDestroy: true,
+-                proxy: {
+-                    type: 'proxmox',
+-                    url: '/api2/json/nodes/localhost/apt/repositories',
+-                },
+-                listeners: {
+-                    load: 'updateRepositoryStatus',
+-                },
+-            },
+-            subscription: {
+-                storeid: 'dash-subscription',
+-                type: 'update',
+-                interval: 10000,
+-                autoStart: true,
+-                autoLoad: true,
+-                autoDestroy: true,
+-                proxy: {
+-                    type: 'proxmox',
+-                    url: '/api2/json/nodes/localhost/subscription',
+-                },
+-                listeners: {
+-                    load: 'updateSubscription',
+-                },
+-            },
+             tasks: {
+                 storeid: 'dash-tasks',
+                 type: 'update',
+@@ -285,13 +233,6 @@ Ext.define('PBS.Dashboard', {
+             height: 250,
+             reference: 'tasksummary',
+         },
+-        {
+-            iconCls: 'fa fa-ticket',
+-            title: gettext('Subscription'),
+-            height: 250,
+-            reference: 'subscription',
+-            xtype: 'pbsSubscriptionInfo',
+-        },
+     ],
+ });
+ 
+diff --git a/www/NavigationTree.js b/www/NavigationTree.js
+index 96bebe0..f1e01d0 100644
+--- a/www/NavigationTree.js
++++ b/www/NavigationTree.js
+@@ -162,83 +162,6 @@ Ext.define('PBS.view.main.NavigationTree', {
+             view.rstore.on('load', this.onLoad, this);
+             view.on('destroy', view.rstore.stopUpdate);
+ 
+-            if (view.tapeStore === undefined) {
+-                view.tapeStore = Ext.create('Proxmox.data.UpdateStore', {
+-                    autoStart: true,
+-                    interval: 60 * 1000,
+-                    storeid: 'pbs-tape-drive-list',
+-                    model: 'pbs-tape-drive-list',
+-                });
+-                view.tapeStore.on('load', this.onTapeDriveLoad, this);
+-                view.on('destroy', view.tapeStore.stopUpdate);
+-            }
+-        },
+-
+-        onTapeDriveLoad: function (store, records, success) {
+-            if (!success) {
+-                return;
+-            }
+-
+-            let view = this.getView();
+-            let root = view.getStore().getRoot();
+-
+-            records.sort((a, b) => a.data.name.localeCompare(b.data.name));
+-
+-            let list = root.findChild('id', 'tape_management', false);
+-            let existingChildren = {};
+-            for (const drive of records) {
+-                let path, text, iconCls;
+-                if (drive.data.changer !== undefined) {
+-                    text = drive.data.changer;
+-                    path = `Changer-${text}`;
+-                    iconCls = 'fa fa-exchange';
+-                } else {
+-                    text = drive.data.name;
+-                    path = `Drive-${text}`;
+-                    iconCls = 'pbs-icon-tape-drive';
+-                }
+-                existingChildren[path] = {
+-                    text,
+-                    path,
+-                    iconCls,
+-                    leaf: true,
+-                };
+-            }
+-
+-            let paths = Object.keys(existingChildren).sort();
+-
+-            let oldIdx = 0;
+-            for (let newIdx = 0; newIdx < paths.length; newIdx++) {
+-                let newPath = paths[newIdx];
+-                // find index to insert
+-                while (
+-                    oldIdx < list.childNodes.length &&
+-                    newPath > list.getChildAt(oldIdx).data.path
+-                ) {
+-                    oldIdx++;
+-                }
+-
+-                if (
+-                    oldIdx >= list.childNodes.length ||
+-                    list.getChildAt(oldIdx).data.path !== newPath
+-                ) {
+-                    list.insertChild(oldIdx, existingChildren[newPath]);
+-                }
+-            }
+-
+-            let toRemove = [];
+-            list.eachChild((child) => {
+-                if (!existingChildren[child.data.path]) {
+-                    toRemove.push(child);
+-                }
+-            });
+-            toRemove.forEach((child) => list.removeChild(child, true));
+-
+-            if (view.pathToSelect !== undefined) {
+-                let path = view.pathToSelect;
+-                delete view.pathToSelect;
+-                view.select(path, true);
+-            }
+         },
+ 
+         onLoad: function (store, records, success) {
+@@ -332,10 +255,6 @@ Ext.define('PBS.view.main.NavigationTree', {
+         },
+     },
+ 
+-    reloadTapeStore: function () {
+-        let me = this;
+-        me.tapeStore.load();
+-    },
+ 
+     reloadStore: function () {
+         let me = this;
+@@ -344,7 +263,7 @@ Ext.define('PBS.view.main.NavigationTree', {
+ 
+     select: function (path, silent) {
+         var me = this;
+-        if (me.rstore.isLoaded() && me.tapeStore.isLoaded()) {
++        if (me.rstore.isLoaded()) {
+             if (silent) {
+                 me.suspendEvents(false);
+             }
+diff --git a/www/ServerAdministration.js b/www/ServerAdministration.js
+index 435ab61..1cdd62f 100644
+--- a/www/ServerAdministration.js
++++ b/www/ServerAdministration.js
+@@ -9,29 +9,6 @@ Ext.define('PBS.ServerAdministration', {
+ 
+     tools: [PBS.Utils.get_help_tool('sysadmin-host-administration')],
+ 
+-    controller: {
+-        xclass: 'Ext.app.ViewController',
+-
+-        init: function (view) {
+-            var upgradeBtn = view.lookupReference('upgradeBtn');
+-            upgradeBtn.setDisabled(!(Proxmox.UserName && Proxmox.UserName === 'root@pam'));
+-
+-            // the terminal output of APT transactions is part of the system log
+-            Proxmox.Utils.API2Request({
+-                url: '/access/permissions',
+-                params: { path: '/system/log' },
+-                method: 'GET',
+-                success: ({ result }) => {
+-                    if (view.destroyed || view.destroying) {
+-                        return;
+-                    }
+-                    // maps the granted privileges to whether they propagate
+-                    let privs = result.data['/system/log'] ?? {};
+-                    view.down('#apthistory')?.setCanShowTermLog('Sys.Audit' in privs);
+-                },
+-            });
+-        },
+-    },
+ 
+     items: [
+         {
+diff --git a/www/ServerStatus.js b/www/ServerStatus.js
+index 090c4c3..4328ef4 100644
+--- a/www/ServerStatus.js
++++ b/www/ServerStatus.js
+@@ -128,63 +128,7 @@ Ext.define('PBS.ServerStatus', {
+     initComponent: function () {
+         var me = this;
+ 
+-        var node_command = function (cmd) {
+-            Proxmox.Utils.API2Request({
+-                params: { command: cmd },
+-                url: '/nodes/localhost/status',
+-                method: 'POST',
+-                waitMsgTarget: me,
+-                failure: function (response, opts) {
+-                    Ext.Msg.alert(gettext('Error'), response.htmlStatus);
+-                },
+-            });
+-        };
+-
+-        var restartBtn = Ext.create('Proxmox.button.Button', {
+-            text: gettext('Reboot'),
+-            dangerous: true,
+-            confirmMsg: gettext('Reboot backup server?'),
+-            handler: function () {
+-                node_command('reboot');
+-            },
+-            iconCls: 'fa fa-undo',
+-        });
+-
+-        var shutdownBtn = Ext.create('Proxmox.button.Button', {
+-            text: gettext('Shutdown'),
+-            dangerous: true,
+-            confirmMsg: gettext('Shutdown backup server?'),
+-            handler: function () {
+-                node_command('shutdown');
+-            },
+-            iconCls: 'fa fa-power-off',
+-        });
+-
+-        var consoleBtn = Ext.create('Proxmox.button.Button', {
+-            text: gettext('Console'),
+-            iconCls: 'fa fa-terminal',
+-            handler: function () {
+-                Proxmox.Utils.openXtermJsViewer('shell', 0, Proxmox.NodeName);
+-            },
+-        });
+-
+-        let version_btn = new Ext.Button({
+-            text: gettext('Package versions'),
+-            iconCls: 'fa fa-gift',
+-            handler: function () {
+-                Proxmox.Utils.checked_command(function () {
+-                    me.showVersions();
+-                });
+-            },
+-        });
+-
+         me.tbar = [
+-            version_btn,
+-            '-',
+-            consoleBtn,
+-            '-',
+-            restartBtn,
+-            shutdownBtn,
+             '->',
+             { xtype: 'proxmoxRRDTypeSelector' },
+         ];
+diff --git a/www/config/CertificateView.js b/www/config/CertificateView.js
+index fa25d1a..291a84a 100644
+--- a/www/config/CertificateView.js
++++ b/www/config/CertificateView.js
+@@ -40,15 +40,6 @@ Ext.define('PBS.config.CertificatesView', {
+                 },
+             ],
+         },
+-        {
+-            xtype: 'pmxACMEDomains',
+-            border: 0,
+-            url: `/nodes/localhost/config`,
+-            nodename: 'localhost',
+-            acmeUrl: '/config/acme',
+-            orderUrl: `/nodes/localhost/certificates/acme/certificate`,
+-            separateDomainEntries: true,
+-        },
+     ],
+ });
+ 
+diff --git a/www/config/EncryptionKeysView.js b/www/config/EncryptionKeysView.js
+index db2fd64..5efea14 100644
+--- a/www/config/EncryptionKeysView.js
++++ b/www/config/EncryptionKeysView.js
+@@ -144,49 +144,27 @@ Ext.define('PBS.config.EncryptionKeysView', {
+             let me = this;
+             let view = me.getView();
+ 
+-            let syncKeysFuture = Proxmox.Async.api2({
+-                url: '/api2/extjs/config/encryption-keys',
+-                method: 'GET',
+-                params: {
+-                    'include-archived': true,
+-                },
+-            });
+-
+-            let tapeKeysFuture = Proxmox.Async.api2({
+-                url: '/api2/extjs/config/tape-encryption-keys',
+-                method: 'GET',
+-            });
+-
+-            let combinedKeys = [];
+-
++            if (!view || view.destroying || view.destroyed || me.loading) return;
++            me.loading = true;
+             try {
+-                let syncKeys = await syncKeysFuture;
+-                if (syncKeys?.result?.data) {
+-                    syncKeys.result.data.forEach((key) => {
+-                        key.type = 'sync';
+-                        combinedKeys.push(key);
+-                    });
+-                }
++                const { result } = await Proxmox.Async.api2({
++                    url: '/api2/extjs/config/encryption-keys',
++                    method: 'GET',
++                    params: { 'include-archived': true },
++                });
++                if (view.destroying || view.destroyed) return;
++                const keys = result.data.map((key) => ({ ...key, type: 'sync' }));
++                const store = view.getStore().rstore;
++                store.loadData(keys);
++                store.fireEvent('load', store, keys, true);
++                view.setLoading(false);
+             } catch (error) {
+-                Ext.Msg.alert(gettext('Error'), error.htmlStatus || gettext('Unknown error'));
+-            }
+-
+-            try {
+-                let tapeKeys = await tapeKeysFuture;
+-                if (tapeKeys?.result?.data) {
+-                    tapeKeys.result.data.forEach((key) => {
+-                        key.id = `${key.created}-${key.fingerprint.substring(0, 9).replace(/:/g, '')}`;
+-                        key.type = 'tape';
+-                        combinedKeys.push(key);
+-                    });
++                if (!view.destroying && !view.destroyed) {
++                    view.setLoading(Ext.String.htmlEncode(error.htmlStatus || gettext('Unknown error')));
+                 }
+-            } catch (error) {
+-                Ext.Msg.alert(gettext('Error'), error.htmlStatus || gettext('Unknown error'));
++            } finally {
++                me.loading = false;
+             }
+-
+-            let store = view.getStore().rstore;
+-            store.loadData(combinedKeys);
+-            store.fireEvent('load', store, combinedKeys, true);
+         },
+ 
+         init: function () {
+@@ -235,12 +213,6 @@ Ext.define('PBS.config.EncryptionKeysView', {
+                     handler: 'addSyncEncryptionKey',
+                     selModel: false,
+                 },
+-                {
+-                    text: gettext('Add Tape Encryption Key'),
+-                    iconCls: 'pbs-icon-tape',
+-                    handler: 'addTapeEncryptionKey',
+-                    selModel: false,
+-                },
+             ],
+         },
+         '-',
+@@ -275,12 +247,6 @@ Ext.define('PBS.config.EncryptionKeysView', {
+                 (item.data.type === 'sync' && !!item.data['archived-at']) ||
+                 item.data.type === 'tape',
+         },
+-        '->',
+-        {
+-            text: gettext('Restore Tape Key'),
+-            xtype: 'button',
+-            handler: 'restoreTapeEncryptionKey',
+-        },
+     ],
+ 
+     viewConfig: {
+diff --git a/www/panel/NodeInfo.js b/www/panel/NodeInfo.js
+index a8673f6..f2f6161 100644
+--- a/www/panel/NodeInfo.js
++++ b/www/panel/NodeInfo.js
+@@ -170,12 +170,6 @@ Ext.define('PBS.NodeInfoPanel', {
+             },
+             value: '',
+         },
+-        {
+-            xtype: 'pmxNodeInfoRepoStatus',
+-            itemId: 'repositoryStatus',
+-            product: 'Proxmox Backup Server',
+-            repoLink: '#pbsServerAdministration:aptrepositories',
+-        },
+     ],
+ 
+     updateTitle: function () {

@@ -1,0 +1,78 @@
+diff --git a/www/NavigationTree.js b/www/NavigationTree.js
+index f1e01d0..024fc24 100644
+--- a/www/NavigationTree.js
++++ b/www/NavigationTree.js
+@@ -160,6 +160,7 @@ Ext.define('PBS.view.main.NavigationTree', {
+             });
+ 
+             view.rstore.on('load', this.onLoad, this);
++            view.rstore.load();
+             view.on('destroy', view.rstore.stopUpdate);
+ 
+         },
+diff --git a/www/window/DataStoreEdit.js b/www/window/DataStoreEdit.js
+index 911bf47..14a07a4 100644
+--- a/www/window/DataStoreEdit.js
++++ b/www/window/DataStoreEdit.js
+@@ -60,7 +60,6 @@ Ext.define('PBS.DataStoreEdit', {
+                         submitValue: false,
+                         comboItems: [
+                             ['__default__', gettext('Local')],
+-                            ['removable', gettext('Removable')],
+                             ['s3', gettext('S3')],
+                         ],
+                         cbind: {
+@@ -68,12 +67,10 @@ Ext.define('PBS.DataStoreEdit', {
+                         },
+                         listeners: {
+                             change: function (checkbox, selected) {
+-                                let isRemovable = selected === 'removable';
+                                 let isS3 = selected === 's3';
+ 
+                                 let inputPanel = checkbox.up('inputpanel');
+                                 let pathField = inputPanel.down('[name=path]');
+-                                let uuidEditField = inputPanel.down('[name=backing-device]');
+                                 let s3BucketSelector = inputPanel.down('[name=bucket]');
+                                 let s3ClientSelector = inputPanel.down('[name=s3client]');
+                                 let overwriteInUseField =
+@@ -82,10 +79,6 @@ Ext.define('PBS.DataStoreEdit', {
+                                     .down('[name=reuse-datastore]')
+                                     .getValue();
+ 
+-                                uuidEditField.setDisabled(!isRemovable);
+-                                uuidEditField.allowBlank = !isRemovable;
+-                                uuidEditField.setValue('');
+-
+                                 if (!isS3) {
+                                     s3BucketSelector.setDisabled(true);
+                                     s3BucketSelector.setValue('');
+@@ -100,10 +93,7 @@ Ext.define('PBS.DataStoreEdit', {
+                                 overwriteInUseField.setDisabled(!reuseDatastore);
+                                 overwriteInUseField.setValue(false);
+ 
+-                                if (isRemovable) {
+-                                    pathField.setFieldLabel(gettext('Path on Device'));
+-                                    pathField.setEmptyText(gettext('A relative path'));
+-                                } else if (isS3) {
++                                if (isS3) {
+                                     pathField.setFieldLabel(gettext('Local Cache'));
+                                     pathField.setEmptyText(gettext('An absolute path'));
+                                 } else {
+@@ -163,17 +153,6 @@ Ext.define('PBS.DataStoreEdit', {
+                             value: '{scheduleValue}',
+                         },
+                     },
+-                    {
+-                        xtype: 'pbsPartitionSelector',
+-                        fieldLabel: gettext('Device'),
+-                        name: 'backing-device',
+-                        disabled: true,
+-                        allowBlank: true,
+-                        cbind: {
+-                            editable: '{isCreate}',
+-                        },
+-                        emptyText: gettext('Device path'),
+-                    },
+                     {
+                         xtype: 'pbsS3BucketSelector',
+                         name: 'bucket',

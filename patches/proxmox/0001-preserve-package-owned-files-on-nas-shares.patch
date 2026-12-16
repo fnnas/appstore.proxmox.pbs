@@ -1,0 +1,52 @@
+diff --git a/proxmox-sys/src/fs/dir.rs b/proxmox-sys/src/fs/dir.rs
+index 10afd4c..0db96e3 100644
+--- a/proxmox-sys/src/fs/dir.rs
++++ b/proxmox-sys/src/fs/dir.rs
+@@ -34,7 +34,9 @@ pub fn create_dir<P: AsRef<Path>>(path: P, options: CreateOptions) -> Result<(),
+     nix::unistd::mkdir(path, mode)
+         .map_err(|err| format_err!("unable to create directory {path:?} - {err}"))?;
+ 
+-    unistd::chown(path, options.owner, options.group)
++    let fd = nix::fcntl::open(path, DIR_FLAGS, stat::Mode::empty())
++        .map(|fd| unsafe { OwnedFd::from_raw_fd(fd) })?;
++    super::fchown(fd.as_raw_fd(), options.owner, options.group)
+         .map_err(|err| format_err!("unable to set ownership for directory {path:?} - {err}"))?;
+ 
+     Ok(())
+@@ -77,7 +79,7 @@ pub fn ensure_dir_exists<P: AsRef<Path>>(
+     // umask defaults to 022 so make sure the mode is fully honowed:
+     nix::sys::stat::fchmod(fd.as_raw_fd(), mode)
+         .map_err(|err| format_err!("unable to set mode for directory {path:?} - {err}"))?;
+-    nix::unistd::fchown(fd.as_raw_fd(), uid, gid)
++    super::fchown(fd.as_raw_fd(), uid, gid)
+         .map_err(|err| format_err!("unable to set ownership for directory {path:?} - {err}"))?;
+ 
+     Ok(())
+diff --git a/proxmox-sys/src/fs/mod.rs b/proxmox-sys/src/fs/mod.rs
+index 6cda632..fdd8aa0 100644
+--- a/proxmox-sys/src/fs/mod.rs
++++ b/proxmox-sys/src/fs/mod.rs
+@@ -26,6 +26,12 @@ pub mod xattr;
+ 
+ /// Change ownership of an open file handle
+ pub fn fchown(fd: RawFd, owner: Option<Uid>, group: Option<Gid>) -> Result<(), Error> {
++    let euid = nix::unistd::geteuid();
++    if !euid.is_root() && owner.is_none_or(|uid| uid == euid)
++        && stat::fstat(fd)?.st_uid == euid.as_raw()
++    {
++        return Ok(());
++    }
+     nix::unistd::fchown(fd, owner, group).map_err(|err| err.into())
+ }
+ 
+@@ -106,7 +112,9 @@ impl CreateOptions {
+ 
+         if let Some(group) = self.group {
+             let gid = group.as_raw();
+-            if st_gid != gid {
++            let app_owned = !Uid::effective().is_root()
++                && st_uid == Uid::effective().as_raw();
++            if st_gid != gid && !app_owned {
+                 bail!("bad group on {path:?} ({st_gid} != {gid})");
+             }
+         }

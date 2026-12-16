@@ -1,0 +1,3 @@
+[manifest]
+desc="Proxmox Backup Server (PBS) trasforma il NAS in un server di backup per Proxmox VE (PVE). Aggiungi PBS come archivio in PVE per pianificare i backup di macchine virtuali e container LXC e ripristinarli da uno snapshot a scelta. I backup incrementali e la deduplicazione riducono i dati trasferiti e lo spazio occupato. PBS può verificare periodicamente l’integrità dei backup. Con Proxmox Backup Client puoi anche salvare file e directory Linux. Apri PBS dal desktop del NAS con il tuo account corrente. Per collegare PVE, attiva HTTPS 8007 nel menu dell’account PBS e usa un account PBS dedicato o un token API."
+changelog="Primo pacchetto nativo con archivi su directory e accesso diretto HTTPS facoltativo."

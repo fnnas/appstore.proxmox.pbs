@@ -1,0 +1,72 @@
+diff --git a/src/package.rs b/src/package.rs
+index b08ecb3..a534f28 100644
+--- a/src/package.rs
++++ b/src/package.rs
+@@ -220,6 +220,50 @@ pub fn request_hook(req: &mut Request<Incoming>, mode: u8) -> Result<Option<Resp
+         let has_session = valid_session(NAS_COOKIE, TICKET_PREFIX)
+             && !(initial_owner()?.as_deref() == Some(account.userid.as_str()) && !account.admin);
+         let local_scope = valid_session(LOCAL_SCOPE, "PBS-NAS-LOCAL");
++        if matches!(stripped, "/_nas/direct" | "/_nas/direct/enable" | "/_nas/direct/disable") {
++            use pbs_api_types::ROLE_ADMIN;
++            let authorized = has_session && account.admin && pbs_config::CachedUserInfo::new()?
++                .lookup_privs(&Authid::from(account.userid.clone()), &[]) & ROLE_ADMIN == ROLE_ADMIN;
++            if !authorized {
++                return Ok(Some(response(StatusCode::FORBIDDEN, "PBS administrator permission required.")));
++            }
++            let command = match (req.method(), stripped) {
++                (&Method::GET, "/_nas/direct") => None,
++                (&Method::POST, "/_nas/direct/enable") => Some("on"),
++                (&Method::POST, "/_nas/direct/disable") => Some("off"),
++                _ => return Ok(Some(response(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed."))),
++            };
++            let status_url = format!("{PREFIX}/_nas/direct");
++            let enabled = Path::new(pbs_buildcfg::rundir!("/direct.ready")).is_file();
++            let (title, yes, no, on, off, back, applying, conflict) = match language(headers) {
++                "zh-CN" => ("直连 HTTPS", "启用端口", "关闭端口", "已监听 8007", "监听已关闭", "返回 PBS", "正在应用设置", "端口未能启动"),
++                "zh-TW" => ("直連 HTTPS", "啟用連接埠", "關閉連接埠", "已監聽 8007", "監聽已關閉", "返回 PBS", "正在套用設定", "連接埠無法啟動"),
++                "ja-JP" => ("HTTPS 直結", "ポートを開く", "ポートを閉づ", "8007 を待受中", "待受停止中", "PBS へ戻る", "設定を適用中にて候", "ポートを開けませなんだ"),
++                "ko-KR" => ("HTTPS 直接接續", "포구 열기", "포구 닫기", "8007번 포구를 聽取중", "聽取를 中止했습니다", "PBS로 돌아가기", "設定을 適用합니다", "포구를 열수 없습니다"),
++                _ => ("Direct HTTPS", "Enable listener", "Disable listener", "Listening on 8007", "Listener disabled", "Back to PBS", "Applying settings", "The listener could not start"),
++            };
++            if let Some(setting) = command {
++                if one_header(headers, "sec-fetch-site") != Some("same-origin") {
++                    return Ok(Some(response(StatusCode::FORBIDDEN, "Same-origin action required.")));
++                }
++                let output = std::fs::OpenOptions::new().create(true).truncate(true).write(true)
++                    .open(pbs_buildcfg::rundir!("/port-change.log"))?;
++                std::thread::spawn(move || {
++                    std::thread::sleep(std::time::Duration::from_millis(500));
++                    let _ = std::process::Command::new("/var/apps/appstore.proxmox.pbs/cmd/main")
++                        .arg("configure").env("wizard_pbs_direct", setting).env_remove("TRIM_TEMP_LOGFILE")
++                        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null())
++                        .stderr(output).status();
++                });
++                return Ok(Some(html(format!(r#"<!doctype html><meta charset="utf-8"><title>{title}</title><p>{applying}</p><a href="{status_url}">{title}</a>"#))));
++            }
++            let state = if enabled { on } else { off };
++            let (action, button) = if enabled { ("disable", no) } else { ("enable", yes) };
++            let failed = std::fs::read_to_string(pbs_buildcfg::rundir!("/port-change.log"))
++                .is_ok_and(|log| log.contains("could not start"));
++            let message = if failed { conflict } else { "" };
++            return Ok(Some(html(format!(r#"<!doctype html><meta charset="utf-8"><title>{title}</title><p>{state}</p><p>{message}</p><form method="post" action="{status_url}/{action}"><button>{button}</button></form><p><a href="{PREFIX}/">{back}</a></p>"#))));
++        }
+         if stripped == "/" && query == "local=1" && !local_scope && *req.method() == Method::GET {
+             let scope = Ticket::new("PBS-NAS-LOCAL", &account.userid)?.sign(&session_key(), None)?;
+             let mut result = redirect(&format!("{PREFIX}/?local=1"));
+diff --git a/www/MainView.js b/www/MainView.js
+index f109d17..ebb49bf 100644
+--- a/www/MainView.js
++++ b/www/MainView.js
+@@ -285,6 +285,12 @@ Ext.define('PBS.MainView', {
+                                     autoShow: true,
+                                 }),
+                         },
++                        {
++                            iconCls: 'fa fa-plug',
++                            hidden: !window.pbsPackagePrefix,
++                            text: 'HTTPS 8007',
++                            handler: () => window.location.assign(`${window.pbsPackagePrefix}/_nas/direct`),
++                        },
+                         '-',
+                         {
+                             iconCls: 'fa fa-sign-out',

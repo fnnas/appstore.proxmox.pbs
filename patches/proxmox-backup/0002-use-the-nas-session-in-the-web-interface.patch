@@ -1,0 +1,66 @@
+diff --git a/www/Application.js b/www/Application.js
+index e82ccdd..3e9c359 100644
+--- a/www/Application.js
++++ b/www/Application.js
+@@ -16,6 +16,11 @@ Ext.define('PBS.Application', {
+     },
+ 
+     logout: function () {
++        if (PBS.Utils.hasNasSession()) {
++            fetch('/_nas/logout', { method: 'POST', credentials: 'same-origin', redirect: 'manual' })
++                .finally(() => window.location.replace(`${window.pbsPackagePrefix}/`));
++            return;
++        }
+         var me = this;
+         Proxmox.Utils.authClear();
+         Proxmox.Utils.API2Request({
+@@ -58,7 +63,7 @@ Ext.define('PBS.Application', {
+         Ext.state.Manager.setProvider(provider);
+ 
+         let isOpenIDLogin = Proxmox.Utils.getOpenIDRedirectionAuthorization() !== undefined;
+-        let alreadyLoggedIn = Proxmox.Utils.authOK();
++        let alreadyLoggedIn = PBS.Utils.hasNasSession() || Proxmox.Utils.authOK();
+ 
+         if (isOpenIDLogin || !alreadyLoggedIn) {
+             me.changeView('loginview', true); // show login window if not loggedin
+diff --git a/www/MainView.js b/www/MainView.js
+index 60e1892..f109d17 100644
+--- a/www/MainView.js
++++ b/www/MainView.js
+@@ -164,7 +164,7 @@ Ext.define('PBS.MainView', {
+             Ext.TaskManager.start({
+                 run: function () {
+                     var ticket = Proxmox.Utils.authOK();
+-                    if (!ticket || !Proxmox.UserName) {
++                    if (PBS.Utils.hasNasSession() || !ticket || !Proxmox.UserName) {
+                         return;
+                     }
+ 
+diff --git a/www/Utils.js b/www/Utils.js
+index d8e18c1..24c8b94 100644
+--- a/www/Utils.js
++++ b/www/Utils.js
+@@ -7,6 +7,10 @@ Ext.define('PBS.Utils', {
+ 
+     missingText: gettext('missing'),
+ 
++    hasNasSession: function () {
++        return Boolean(window.pbsPackagePrefix && Proxmox.UserName?.endsWith('@nas'));
++    },
++
+     updateLoginData: function (data) {
+         if (data['ticket-info']) {
+             // we received a HttpOnly ticket response, the actual cookie is handled by the browser.
+diff --git a/www/package/package.js b/www/package/package.js
+index 26103f6..fbba45c 100755
+--- a/www/package/package.js
++++ b/www/package/package.js
+@@ -2,7 +2,7 @@
+ (() => {
+     const prefix = window.pbsPackagePrefix;
+     if (!prefix) return;
+-    const qualify = (url) => typeof url === 'string' && /^\/(?:api2|docs|images|css|js|widgettoolkit|extjs|locale|qrcodejs|fontawesome)(?:\/|$)/.test(url)
++    const qualify = (url) => typeof url === 'string' && /^\/(?:_nas|api2|docs|images|css|js|widgettoolkit|extjs|locale|qrcodejs|fontawesome)(?:\/|$)/.test(url)
+         ? prefix + url : url;
+     const openRequest = XMLHttpRequest.prototype.open;
+     XMLHttpRequest.prototype.open = function(method, url, ...other) {

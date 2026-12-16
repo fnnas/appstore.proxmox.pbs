@@ -1,0 +1,3 @@
+[manifest]
+desc="Proxmox Backup Server（PBS）は、Proxmox VE（PVE）の爲に NAS 上にて控へを保管するサーバにて候。PVE に PBS を保存先として加へれば、假想機及び LXC コンテナの控へを定時に取り、指定の時點の狀態に復舊し得候。增分のみを送り、重複せる資料を一度だけ保存する故、通信量と保存領域を節約し得候。控への整合性も定期に檢査し得候。Proxmox Backup Client にて Linux のファイル及び目錄の控へも取れ候。NAS のデスクトップより今の使用者名にて PBS にお入り願ひ候。PVE を接續するには、PBS の使用者メニューにて「HTTPS 8007」を有效にし、專用の PBS アカウント又は API トークンをお使ひ願ひ候。"
+changelog="目錄の保存領域と HTTPS 直結に對應した初の應用パッケージにて候。"

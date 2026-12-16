@@ -1,0 +1,16 @@
+diff --git a/www/Application.js b/www/Application.js
+index 1132ee1..77cceef 100644
+--- a/www/Application.js
++++ b/www/Application.js
+@@ -63,6 +63,11 @@ Ext.define('PBS.Application', {
+         Ext.state.Manager.setProvider(provider);
+ 
+         let isOpenIDLogin = Proxmox.Utils.getOpenIDRedirectionAuthorization() !== undefined;
++        // UpdateStore checks authOK before polling. The gateway session is HttpOnly.
++        if (PBS.Utils.hasNasSession()) {
++            const localAuth = Proxmox.Utils.authOK.bind(Proxmox.Utils);
++            Proxmox.Utils.authOK = () => PBS.Utils.hasNasSession() && !Proxmox.LoggedOut || localAuth();
++        }
+         let alreadyLoggedIn = PBS.Utils.hasNasSession() || Proxmox.Utils.authOK();
+ 
+         if (isOpenIDLogin || !alreadyLoggedIn) {

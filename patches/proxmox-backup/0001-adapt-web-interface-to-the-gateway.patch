@@ -1,0 +1,222 @@
+diff --git a/www/NavigationTree.js b/www/NavigationTree.js
+index f596c7d..96bebe0 100644
+--- a/www/NavigationTree.js
++++ b/www/NavigationTree.js
+@@ -86,12 +86,6 @@ Ext.define('PBS.store.NavigationStore', {
+                         path: 'pbsNotificationConfigView',
+                         leaf: true,
+                     },
+-                    {
+-                        text: gettext('Subscription'),
+-                        iconCls: 'fa fa-support',
+-                        path: 'pbsSubscription',
+-                        leaf: true,
+-                    },
+                 ],
+             },
+             {
+@@ -101,28 +95,8 @@ Ext.define('PBS.store.NavigationStore', {
+                 expanded: true,
+                 leaf: false,
+                 children: [
+-                    {
+-                        text: gettext('Shell'),
+-                        iconCls: 'fa fa-terminal',
+-                        path: 'pbsXtermJsConsole',
+-                        leaf: true,
+-                    },
+-                    {
+-                        text: gettext('Storage / Disks'),
+-                        iconCls: 'fa fa-hdd-o',
+-                        path: 'pbsStorageAndDiskPanel',
+-                        leaf: true,
+-                    },
+                 ],
+             },
+-            {
+-                text: gettext('Tape Backup'),
+-                iconCls: 'pbs-icon-tape',
+-                id: 'tape_management',
+-                path: 'pbsTapeManagement',
+-                expanded: true,
+-                children: [],
+-            },
+             {
+                 text: gettext('Datastore'),
+                 iconCls: 'fa fa-archive',
+diff --git a/www/ServerAdministration.js b/www/ServerAdministration.js
+index c082841..435ab61 100644
+--- a/www/ServerAdministration.js
++++ b/www/ServerAdministration.js
+@@ -39,63 +39,6 @@ Ext.define('PBS.ServerAdministration', {
+             itemId: 'status',
+             iconCls: 'fa fa-area-chart',
+         },
+-        {
+-            xtype: 'proxmoxNodeServiceView',
+-            title: gettext('Services'),
+-            itemId: 'services',
+-            iconCls: 'fa fa-cogs',
+-            useJournalLog: true,
+-            restartCommand: 'reload', // avoid disruptions
+-            startOnlyServices: {
+-                syslog: true,
+-                'proxmox-backup': true,
+-                'proxmox-backup-proxy': true,
+-            },
+-            nodename: 'localhost',
+-        },
+-        {
+-            xtype: 'proxmoxNodeAPT',
+-            canShowUpdateChangelogs: true,
+-            title: gettext('Updates'),
+-            iconCls: 'fa fa-refresh',
+-            upgradeBtn: {
+-                xtype: 'button',
+-                reference: 'upgradeBtn',
+-                disabled: true,
+-                text: gettext('Upgrade'),
+-                handler: function () {
+-                    Proxmox.Utils.openXtermJsViewer('upgrade', 0, 'localhost');
+-                },
+-            },
+-            itemId: 'updates',
+-            nodename: 'localhost',
+-        },
+-        {
+-            xtype: 'proxmoxNodeAPTRepositories',
+-            title: gettext('Repositories'),
+-            iconCls: 'fa fa-files-o',
+-            itemId: 'aptrepositories',
+-            nodename: 'localhost',
+-            product: 'Proxmox Backup Server',
+-            onlineHelp: 'sysadmin_package_repositories',
+-        },
+-        {
+-            xtype: 'proxmoxNodeAPTHistory',
+-            title: gettext('Update History'),
+-            itemId: 'apthistory',
+-            iconCls: 'fa fa-history',
+-            nodename: 'localhost',
+-            // until the privileges of the user are known
+-            canShowTermLog: false,
+-        },
+-        {
+-            xtype: 'proxmoxJournalView',
+-            itemId: 'logs',
+-            iconCls: 'fa fa-list',
+-            title: gettext('Syslog'),
+-            url: '/api2/extjs/nodes/localhost/journal',
+-            structured: true,
+-        },
+         {
+             xtype: 'proxmoxAccessLogView',
+             itemId: 'access-log',
+diff --git a/www/config/CertificateView.js b/www/config/CertificateView.js
+index 833cca2..fa25d1a 100644
+--- a/www/config/CertificateView.js
++++ b/www/config/CertificateView.js
+@@ -12,10 +12,6 @@ Ext.define('PBS.config.CertificateConfiguration', {
+             itemId: 'certificates',
+             xtype: 'pbsCertificatesView',
+         },
+-        {
+-            itemId: 'acme',
+-            xtype: 'pbsACMEConfigView',
+-        },
+     ],
+ });
+ 
+diff --git a/www/index.hbs b/www/index.hbs
+index 536cbd1..9c2f000 100644
+--- a/www/index.hbs
++++ b/www/index.hbs
+@@ -4,23 +4,25 @@
+     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+     <meta http-equiv="X-UA-Compatible" content="IE=edge">
+     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
++    <script>window.pbsPackagePrefix = '{{ basePath }}';</script>
++    <script src="{{ basePath }}/js/package.js"></script>
+     <title>{{ NodeName }} - Proxmox Backup Server</title>
+-    <link rel="icon" sizes="128x128" href="/images/logo-128.png" />
+-    <link rel="apple-touch-icon" sizes="128x128" href="/pve2/images/logo-128.png" />
+-    <link rel="stylesheet" type="text/css" href="/extjs/theme-crisp/resources/theme-crisp-all.css" />
+-    <link rel="stylesheet" type="text/css" href="/extjs/crisp/resources/charts-all.css" />
+-    <link rel="stylesheet" type="text/css" href="/fontawesome/css/font-awesome.css" />
+-    <link rel="stylesheet" type="text/css" href="/widgettoolkit/css/ext6-pmx.css" />
+-    <link rel="stylesheet" type="text/css" href="/css/ext6-pbs.css" />
++    <link rel="icon" sizes="128x128" href="{{ basePath }}/images/logo-128.png" />
++    <link rel="apple-touch-icon" sizes="128x128" href="{{ basePath }}/pve2/images/logo-128.png" />
++    <link rel="stylesheet" type="text/css" href="{{ basePath }}/extjs/theme-crisp/resources/theme-crisp-all.css" />
++    <link rel="stylesheet" type="text/css" href="{{ basePath }}/extjs/crisp/resources/charts-all.css" />
++    <link rel="stylesheet" type="text/css" href="{{ basePath }}/fontawesome/css/font-awesome.css" />
++    <link rel="stylesheet" type="text/css" href="{{ basePath }}/widgettoolkit/css/ext6-pmx.css" />
++    <link rel="stylesheet" type="text/css" href="{{ basePath }}/css/ext6-pbs.css" />
+     {{~#if theme}}
+       {{~#if auto}}
+-    <link rel="stylesheet" type="text/css" media="(prefers-color-scheme: dark)" href="/widgettoolkit/themes/theme-proxmox-dark.css" />
++    <link rel="stylesheet" type="text/css" media="(prefers-color-scheme: dark)" href="{{ basePath }}/widgettoolkit/themes/theme-proxmox-dark.css" />
+       {{~else}}
+-    <link rel="stylesheet" type="text/css" href="/widgettoolkit/themes/theme-{{ theme }}.css" />
++    <link rel="stylesheet" type="text/css" href="{{ basePath }}/widgettoolkit/themes/theme-{{ theme }}.css" />
+       {{~/if}}
+     {{~/if}}
+     {{#if language}}
+-    <script type='text/javascript' src='/locale/pbs-lang-{{ language }}.js'></script>
++    <script type='text/javascript' src='{{ basePath }}/locale/pbs-lang-{{ language }}.js'></script>
+     {{else}}
+     <script type='text/javascript'>
+         function gettext(message) { return message; }
+@@ -30,11 +32,11 @@
+     </script>
+     {{/if}}
+     {{#if debug}}
+-    <script type="text/javascript" src="/extjs/ext-all-debug.js"></script>
+-    <script type="text/javascript" src="/extjs/charts-debug.js"></script>
++    <script type="text/javascript" src="{{ basePath }}/extjs/ext-all-debug.js"></script>
++    <script type="text/javascript" src="{{ basePath }}/extjs/charts-debug.js"></script>
+     {{else}}
+-    <script type="text/javascript" src="/extjs/ext-all.js"></script>
+-    <script type="text/javascript" src="/extjs/charts.js"></script>
++    <script type="text/javascript" src="{{ basePath }}/extjs/ext-all.js"></script>
++    <script type="text/javascript" src="{{ basePath }}/extjs/charts.js"></script>
+     {{/if}}
+     <script type="text/javascript">
+     Proxmox = {
+@@ -46,13 +48,13 @@
+ 	consentText: "{{ consentText }}",
+     };
+     </script>
+-    <script type="text/javascript" src="/widgettoolkit/proxmoxlib.js"></script>
+-    <script type="text/javascript" src="/extjs/locale/locale-en.js"></script>
++    <script type="text/javascript" src="{{ basePath }}/widgettoolkit/proxmoxlib.js"></script>
++    <script type="text/javascript" src="{{ basePath }}/extjs/locale/locale-en.js"></script>
+     <script type="text/javascript">
+       Ext.History.fieldid = 'x-history-field';
+     </script>
+-    <script type="text/javascript" src="/qrcodejs/qrcode.min.js"></script>
+-    <script type="text/javascript" src="/js/proxmox-backup-gui.js"></script>
++    <script type="text/javascript" src="{{ basePath }}/qrcodejs/qrcode.min.js"></script>
++    <script type="text/javascript" src="{{ basePath }}/js/proxmox-backup-gui.js"></script>
+   </head>
+   <body>
+     <!-- Fields required for history management -->
+diff --git a/www/package/package.js b/www/package/package.js
+new file mode 100755
+index 0000000..26103f6
+--- /dev/null
++++ b/www/package/package.js
+@@ -0,0 +1,13 @@
++/* The UI runs at / on the dedicated port and under an application path on the NAS. */
++(() => {
++    const prefix = window.pbsPackagePrefix;
++    if (!prefix) return;
++    const qualify = (url) => typeof url === 'string' && /^\/(?:api2|docs|images|css|js|widgettoolkit|extjs|locale|qrcodejs|fontawesome)(?:\/|$)/.test(url)
++        ? prefix + url : url;
++    const openRequest = XMLHttpRequest.prototype.open;
++    XMLHttpRequest.prototype.open = function(method, url, ...other) {
++        return openRequest.call(this, method, qualify(url), ...other);
++    };
++    const fetchRequest = window.fetch.bind(window);
++    window.fetch = (url, ...other) => fetchRequest(qualify(url), ...other);
++})();

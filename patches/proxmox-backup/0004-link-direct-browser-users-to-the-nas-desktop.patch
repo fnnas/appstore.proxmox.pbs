@@ -1,0 +1,29 @@
+diff --git a/www/LoginView.js b/www/LoginView.js
+index 2f737c5..b87a9c5 100644
+--- a/www/LoginView.js
++++ b/www/LoginView.js
+@@ -339,6 +339,24 @@ Ext.define('PBS.LoginView', {
+                         },
+                     ],
+                     buttons: [
++                        {
++                            xtype: 'button',
++                            hidden: Boolean(window.pbsPackagePrefix),
++                            text: (() => {
++                                const lang = navigator.language.toLowerCase();
++                                if (/^zh-(?:tw|hk)/.test(lang)) return '前往 NAS 桌面登入';
++                                if (lang.startsWith('zh')) return '前往 NAS 桌面登录';
++                                if (lang.startsWith('ja')) return 'NAS の使用者名にて入る';
++                                if (lang.startsWith('ko')) return 'NAS 使用者計定으로 들어가기';
++                                return 'Sign in from the NAS desktop';
++                            })(),
++                            handler: () => {
++                                const desktop = new URL('/', window.location.origin);
++                                desktop.protocol = 'https:';
++                                desktop.port = '';
++                                window.open(desktop.href, '_blank', 'noopener,noreferrer');
++                            },
++                        },
+                         {
+                             xtype: 'checkbox',
+                             fieldLabel: gettext('Save User name'),

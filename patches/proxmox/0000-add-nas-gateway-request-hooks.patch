@@ -1,0 +1,103 @@
+diff --git a/proxmox-rest-server/src/api_config.rs b/proxmox-rest-server/src/api_config.rs
+index 7d2fc8b..317aa28 100644
+--- a/proxmox-rest-server/src/api_config.rs
++++ b/proxmox-rest-server/src/api_config.rs
+@@ -37,6 +37,8 @@ pub struct ApiConfig {
+     pub(crate) error_mapper: Option<ErrorMapper>,
+     /// State that API handlers can request via a `#[state]` parameter.
+     pub(crate) shared_state: Option<SharedStateRegistry>,
++    pub package_request: Option<fn(&mut hyper::Request<hyper::body::Incoming>, u8) -> Result<Option<hyper::Response<proxmox_http::Body>>, anyhow::Error>>,
++    pub package_response: Option<fn(&mut hyper::Response<proxmox_http::Body>)>,
+     pub(crate) privileged_addr: Option<PrivilegedAddr>,
+     // Name of the auth cookie that should be unset on 401 request. If `None` no cookie will be
+     // removed.
+@@ -99,6 +101,8 @@ impl ApiConfig {
+             auth_handler: None,
+             index_handler: None,
+             error_mapper: None,
++            package_request: None,
++            package_response: None,
+             privileged_addr: None,
+             auth_cookie_name: None,
+             shared_state: None,
+diff --git a/proxmox-rest-server/src/rest.rs b/proxmox-rest-server/src/rest.rs
+index c9871d8..3736be6 100644
+--- a/proxmox-rest-server/src/rest.rs
++++ b/proxmox-rest-server/src/rest.rs
+@@ -97,6 +97,7 @@ impl RestServer {
+         T: PeerAddress + ?Sized,
+     {
+         Ok(ApiService {
++            package_mode: 0,
+             peer: peer.peer_addr()?,
+             api_config: Arc::clone(&self.api_config),
+             protocol: NegotiatedProtocol::from_alpn(peer.negotiated_alpn())?,
+@@ -109,6 +110,7 @@ impl RestServer {
+         T: PeerAddress + PeerRateLimitTags + ?Sized,
+     {
+         Ok(ApiService {
++            package_mode: 0,
+             peer: peer.peer_addr()?,
+             api_config: Arc::clone(&self.api_config),
+             rate_limit_tags: peer.rate_limiter_tag_handle(),
+@@ -475,6 +477,7 @@ where
+ // not export it.
+ #[derive(Clone)]
+ pub struct ApiService {
++    package_mode: u8,
+     pub peer: std::net::SocketAddr,
+     pub api_config: Arc<ApiConfig>,
+     #[cfg(feature = "rate-limited-stream")]
+@@ -483,6 +486,11 @@ pub struct ApiService {
+ }
+ 
+ impl ApiService {
++    pub fn with_package_mode(mut self, mode: u8) -> Self {
++        self.package_mode = mode;
++        self
++    }
++
+     pub async fn serve<S>(
+         self,
+         conn: S,
+@@ -753,7 +761,8 @@ impl Service<Request<Incoming>> for ApiService {
+         Poll::Ready(Ok(()))
+     }
+ 
+-    fn call(&mut self, req: Request<Incoming>) -> Self::Future {
++    fn call(&mut self, mut req: Request<Incoming>) -> Self::Future {
++        let package_mode = self.package_mode;
+         let path = req
+             .uri()
+             .path_and_query()
+@@ -790,10 +799,16 @@ impl Service<Request<Incoming>> for ApiService {
+                 handle.set_tags(Vec::new());
+             }
+ 
+-            let mut response = match Arc::clone(&config)
+-                .handle_request(req, &peer, rate_limit_tags)
+-                .await
+-            {
++            let initial = match config.package_request {
++                Some(hook) => hook(&mut req, package_mode),
++                None => Ok(None),
++            };
++            let result = match initial {
++                Ok(Some(response)) => Ok(response),
++                Err(error) => Err(error),
++                Ok(None) => Arc::clone(&config).handle_request(req, &peer, rate_limit_tags).await,
++            };
++            let mut response = match result {
+                 Ok(response) => response,
+                 Err(err) => {
+                     let (err, code) = match err.downcast_ref::<HttpError>() {
+@@ -833,6 +848,9 @@ impl Service<Request<Incoming>> for ApiService {
+                 *response.body_mut() = Body::empty();
+             }
+ 
++            if package_mode == 1 {
++                if let Some(hook) = config.package_response { hook(&mut response); }
++            }
+             let logger = config.get_access_log();
+             log_response(logger, &peer, method, &path, &response, user_agent);
+             Ok(response)

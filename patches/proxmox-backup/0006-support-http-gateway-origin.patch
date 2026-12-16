@@ -1,0 +1,135 @@
+diff --git a/src/package.rs b/src/package.rs
+index 30f8dc3..7b3f003 100644
+--- a/src/package.rs
++++ b/src/package.rs
+@@ -186,7 +186,24 @@ fn language(headers: &HeaderMap) -> &'static str {
+     else { "en" }
+ }
+ 
+-fn default_login(account: &Identity, headers: &HeaderMap) -> Response<Body> {
++// HTTP gateways can rewrite Host and omit Fetch Metadata. Check a signed form
++// action for login and require a non-simple request for scripted actions.
++fn same_origin(headers: &HeaderMap, login: Option<(&Userid, &str)>) -> bool {
++    if headers.contains_key("sec-fetch-site") {
++        return one_header(headers, "sec-fetch-site") == Some("same-origin");
++    }
++    if let Some((user, query)) = login {
++        return query.strip_prefix("form=")
++            .and_then(|value| hex::decode(value).ok())
++            .and_then(|value| String::from_utf8(value).ok())
++            .and_then(|value| Ticket::<Userid>::parse(&value).ok())
++            .and_then(|ticket| ticket.verify(&session_key(), "PBS-NAS-FORM", None).ok())
++            .is_some_and(|id| &id == user);
++    }
++    one_header(headers, "x-pbs-action") == Some("1")
++}
++
++fn default_login(account: &Identity, headers: &HeaderMap, form: &str) -> Response<Body> {
+     let lang = language(headers);
+     let (nas, local) = match lang {
+         "zh-CN" => ("使用当前 NAS 账号登录", "使用 PBS 账号登录"),
+@@ -195,7 +212,7 @@ fn default_login(account: &Identity, headers: &HeaderMap) -> Response<Body> {
+         "ko-KR" => ("현재 NAS 使用者計定으로 들어가기", "PBS 計定으로 들어가기"),
+         _ => ("Continue with the current NAS account", "Sign in with a PBS account"),
+     };
+-    html(format!(r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Proxmox Backup Server</title><style>body{{margin:0;background:#f1f5f9;color:#172033;font:16px system-ui}}main{{max-width:30rem;margin:12vh auto;padding:2rem;background:white;border:1px solid #d4dce7;border-radius:10px}}h1{{margin:0 0 1rem;font-size:1.5rem}}button{{font:inherit;color:white;background:#185abd;border:0;border-radius:6px;padding:.65rem 1rem;cursor:pointer}}a{{color:#174b9f}}</style></head><body><main><h1>Proxmox Backup Server</h1><p>{}</p><form method="post" action="{PREFIX}/_nas/login"><button autofocus>{nas}</button></form><p><a href="{PREFIX}/?local=1">{local}</a></p></main></body></html>"#, escape(&account.name)))
++    html(format!(r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Proxmox Backup Server</title><style>body{{margin:0;background:#f1f5f9;color:#172033;font:16px system-ui}}main{{max-width:30rem;margin:12vh auto;padding:2rem;background:white;border:1px solid #d4dce7;border-radius:10px}}h1{{margin:0 0 1rem;font-size:1.5rem}}button{{font:inherit;color:white;background:#185abd;border:0;border-radius:6px;padding:.65rem 1rem;cursor:pointer}}a{{color:#174b9f}}</style></head><body><main><h1>Proxmox Backup Server</h1><p>{}</p><form method="post" action="{PREFIX}/_nas/login?form={form}"><button autofocus>{nas}</button></form><p><a href="{PREFIX}/?local=1">{local}</a></p></main></body></html>"#, escape(&account.name)))
+ }
+ 
+ pub fn gateway(headers: &HeaderMap) -> bool { headers.contains_key(GATEWAY_HEADER) }
+@@ -274,7 +291,18 @@ pub fn request_hook(req: &mut Request<Incoming>, mode: u8) -> Result<Option<Resp
+                 .and_then(|ticket| ticket.verify(&session_key(), prefix, None).ok())
+                 .is_some_and(|id| id == account.userid)
+         };
+-        let has_session = valid_session(NAS_COOKIE, TICKET_PREFIX)
++        let plain = !headers.contains_key("sec-fetch-site") && (
++            one_header(headers, "origin").is_some_and(|v| v.starts_with("http://"))
++            || cookie_from_header(headers, NAS_COOKIE).is_none()
++                && (cookie_from_header(headers, "PBSNasHttpSession").is_some()
++                    || one_header(headers, "referer").is_some_and(|v| v.starts_with("http://")))
++        );
++        let (nas_cookie, ticket_prefix, secure) = if plain {
++            ("PBSNasHttpSession", "PBS-NAS-HTTP", "")
++        } else {
++            (NAS_COOKIE, TICKET_PREFIX, "; Secure")
++        };
++        let has_session = valid_session(nas_cookie, ticket_prefix)
+             && !(initial_owner()?.as_deref() == Some(account.userid.as_str()) && !account.admin);
+         let local_scope = valid_session(LOCAL_SCOPE, "PBS-NAS-LOCAL");
+         if matches!(stripped, "/_nas/direct" | "/_nas/direct/enable" | "/_nas/direct/disable") {
+@@ -295,7 +323,7 @@ pub fn request_hook(req: &mut Request<Incoming>, mode: u8) -> Result<Option<Resp
+             };
+             let mut direct = controller.lock().unwrap();
+             if let Some(setting) = command {
+-                if one_header(headers, "sec-fetch-site") != Some("same-origin") {
++                if !same_origin(headers, None) {
+                     return Ok(Some(response(StatusCode::FORBIDDEN, "Same-origin action required.")));
+                 }
+                 direct.apply(setting == "on");
+@@ -313,15 +341,16 @@ pub fn request_hook(req: &mut Request<Incoming>, mode: u8) -> Result<Option<Resp
+             let scope = Ticket::new("PBS-NAS-LOCAL", &account.userid)?.sign(&session_key(), None)?;
+             let mut result = redirect(&format!("{PREFIX}/?local=1"));
+             result.headers_mut().append(header::SET_COOKIE, format!(
+-                "{LOCAL_SCOPE}={scope}; Path={PREFIX}/; Max-Age=7200; Secure; HttpOnly; SameSite=Strict"
++                "{LOCAL_SCOPE}={scope}; Path={PREFIX}/; Max-Age=7200{secure}; HttpOnly; SameSite=Strict"
+             ).parse()?);
+             result.headers_mut().append(header::SET_COOKIE, format!(
+-                "PBS-GW-Auth=; Path={PREFIX}/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"
++                "PBS-GW-Auth=; Path={PREFIX}/; Max-Age=0{secure}; HttpOnly; SameSite=Strict"
+             ).parse()?);
+             return Ok(Some(result));
+         }
+         if matches!(stripped, "/_nas/login" | "/_nas/logout") {
+-            if *req.method() != Method::POST || one_header(headers, "sec-fetch-site") != Some("same-origin") {
++            let login = stripped.ends_with("/login").then_some((&account.userid, query.as_str()));
++            if *req.method() != Method::POST || !same_origin(headers, login) {
+                 return Ok(Some(response(StatusCode::FORBIDDEN, "Same-origin action required.")));
+             }
+             let mut result = redirect(&format!("{PREFIX}/"));
+@@ -330,17 +359,18 @@ pub fn request_hook(req: &mut Request<Incoming>, mode: u8) -> Result<Option<Resp
+                     return Ok(Some(response(StatusCode::FORBIDDEN, "NAS administrator permission required.")));
+                 }
+                 provision(&account)?;
+-                (Ticket::new(TICKET_PREFIX, &account.userid)?.sign(&session_key(), None)?, 7200)
++                (Ticket::new(ticket_prefix, &account.userid)?.sign(&session_key(), None)?, 7200)
+             } else { (String::new(), 0) };
+             result.headers_mut().append(header::SET_COOKIE, format!(
+-                "{NAS_COOKIE}={cookie}; Path={PREFIX}/; Max-Age={age}; Secure; HttpOnly; SameSite=Strict"
++                "{nas_cookie}={cookie}; Path={PREFIX}/; Max-Age={age}{secure}; HttpOnly; SameSite=Strict"
+             ).parse()?);
+             return Ok(Some(result));
+         }
+         if stripped == "/" && !has_session && query != "local=1"
+             && (!local_scope || cookie_from_header(headers, "PBS-GW-Auth").is_none())
+         {
+-            return Ok(Some(default_login(&account, headers)));
++            let form = Ticket::new("PBS-NAS-FORM", &account.userid)?.sign(&session_key(), None)?;
++            return Ok(Some(default_login(&account, headers, &hex::encode(form))));
+         }
+         // Only pass cookies owned by this application on the NAS origin.
+         let original = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()).unwrap_or("");
+diff --git a/www/Application.js b/www/Application.js
+index 3e9c359..1132ee1 100644
+--- a/www/Application.js
++++ b/www/Application.js
+@@ -17,7 +17,7 @@ Ext.define('PBS.Application', {
+ 
+     logout: function () {
+         if (PBS.Utils.hasNasSession()) {
+-            fetch('/_nas/logout', { method: 'POST', credentials: 'same-origin', redirect: 'manual' })
++            fetch('/_nas/logout', { method: 'POST', headers: { 'X-PBS-Action': '1' }, mode: 'same-origin', redirect: 'manual' })
+                 .finally(() => window.location.replace(`${window.pbsPackagePrefix}/`));
+             return;
+         }
+diff --git a/www/MainView.js b/www/MainView.js
+index c02368d..c8e4ab6 100644
+--- a/www/MainView.js
++++ b/www/MainView.js
+@@ -318,6 +318,7 @@ Ext.define('PBS.MainView', {
+                                     try {
+                                         const res = await fetch(endpoint + action, {
+                                             method: action ? 'POST' : 'GET', cache: 'no-store',
++                                            headers: { 'X-PBS-Action': '1' }, mode: 'same-origin',
+                                         });
+                                         if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+                                         const data = await res.json();

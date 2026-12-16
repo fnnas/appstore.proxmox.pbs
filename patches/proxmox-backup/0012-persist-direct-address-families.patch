@@ -1,0 +1,170 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 95932a9..aa03f58 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -174,6 +174,7 @@ zstd = "0.13"
+ zstd-safe = "7"
+ 
+ [dependencies]
++socket2 = "0.5"
+ anyhow.workspace = true
+ async-trait.workspace = true
+ bytes.workspace = true
+diff --git a/src/package.rs b/src/package.rs
+index 7b3f003..995ef5b 100644
+--- a/src/package.rs
++++ b/src/package.rs
+@@ -18,58 +18,95 @@ pub const PREFIX: &str = "/app/appstore-proxmox-pbs";
+ pub const CONFIGURED_PORT: &str = configdir!("/direct-port");
+ 
+ type ListenerFactory = Box<dyn Fn(tokio::net::TcpListener) -> tokio::task::AbortHandle + Send>;
++#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
++struct DirectConfig {
++    enabled: bool,
++    ipv4: bool,
++    ipv6: bool,
++}
++
++impl DirectConfig {
++    fn save(self) -> Result<(), Error> {
++        let tmp = configdir!("/direct-port.new");
++        std::fs::write(tmp, serde_json::to_vec(&self)?)?;
++        std::fs::rename(tmp, CONFIGURED_PORT)?;
++        Ok(())
++    }
++}
++
+ struct Direct {
+     start: ListenerFactory,
+-    task: Option<tokio::task::AbortHandle>,
++    config: DirectConfig,
++    tasks: [Option<tokio::task::AbortHandle>; 2],
+     error: Option<String>,
+ }
+ 
+ static DIRECT: std::sync::OnceLock<std::sync::Mutex<Direct>> = std::sync::OnceLock::new();
+ 
+-fn save_direct(enabled: bool) -> std::io::Result<()> {
+-    let tmp = configdir!("/direct-port.new");
+-    std::fs::write(tmp, if enabled { "on\n" } else { "off\n" })?;
+-    std::fs::rename(tmp, CONFIGURED_PORT)
++fn bind_direct(v6: bool) -> Result<tokio::net::TcpListener, Error> {
++    use socket2::{Domain, Socket, Type};
++    let addr: std::net::SocketAddr = if v6 { "[::]:8007" } else { "0.0.0.0:8007" }.parse()?;
++    let socket = Socket::new(Domain::for_address(addr), Type::STREAM, None)?;
++    if v6 {
++        socket.set_only_v6(true)?;
++    }
++    socket.set_reuse_address(true)?;
++    socket.set_nonblocking(true)?;
++    socket.bind(&addr.into())?;
++    socket.listen(1024)?;
++    Ok(tokio::net::TcpListener::from_std(socket.into())?)
+ }
+ 
+ impl Direct {
+-    fn change(&mut self, enable: bool) -> Result<(), Error> {
+-        if !enable {
+-            save_direct(false)?;
+-            if let Some(task) = self.task.take() {
+-                task.abort();
++    fn apply(&mut self, mut config: DirectConfig) {
++        let mut wanted = [config.enabled && config.ipv4, config.enabled && config.ipv6];
++        let mut pending = [None, None];
++        let mut errors = Vec::new();
++        for i in 0..2 {
++            if wanted[i] && self.tasks[i].is_none() {
++                match bind_direct(i == 1) {
++                    Ok(listener) => pending[i] = Some(listener),
++                    Err(err) => {
++                        wanted[i] = false;
++                        errors.push(format!("{}: {err:#}", ["IPv4", "IPv6"][i]));
++                    }
++                }
+             }
+-            return Ok(());
+-        }
+-        if self.task.is_some() {
+-            return Ok(());
+         }
+-        let socket = std::net::TcpListener::bind("[::]:8007")?;
+-        socket.set_nonblocking(true)?;
+-        let listener = tokio::net::TcpListener::from_std(socket)?;
+-        save_direct(true)?;
+-        self.task = Some((self.start)(listener));
+-        Ok(())
+-    }
+-
+-    fn apply(&mut self, enable: bool) {
+-        self.error = self.change(enable).err().map(|err| {
+-            let mut message = format!("HTTPS 8007: {err:#}");
+-            if enable {
+-                if let Err(rollback) = save_direct(false) {
+-                    message.push_str(&format!(" (config/direct-port: {rollback})"));
++        // Keep both preferences on partial failure, but never claim an empty listener set.
++        config.enabled = wanted[0] || wanted[1];
++        if let Err(err) = config.save() {
++            errors.push(format!("config/direct-port: {err:#}"));
++        } else {
++            for (i, listener) in pending.into_iter().enumerate() {
++                if let Some(listener) = listener {
++                    self.tasks[i] = Some((self.start)(listener));
++                } else if !wanted[i] {
++                    if let Some(task) = self.tasks[i].take() { task.abort(); }
+                 }
+             }
+-            log::error!("{message}");
+-            message
+-        });
++            self.config = config;
++        }
++        self.error = (!errors.is_empty()).then(|| errors.join("\n"));
++        if let Some(message) = &self.error { log::error!("HTTPS 8007: {message}"); }
+     }
+ }
+ 
+ pub fn init_direct(start: impl Fn(tokio::net::TcpListener) -> tokio::task::AbortHandle + Send + 'static) {
+-    let mut direct = Direct { start: Box::new(start), task: None, error: None };
+-    if std::fs::read_to_string(CONFIGURED_PORT).is_ok_and(|v| v.trim() == "on") {
+-        direct.apply(true);
++    let default = DirectConfig { enabled: false, ipv4: true, ipv6: true };
++    let mut direct = Direct { start: Box::new(start), config: default, tasks: [None, None], error: None };
++    match std::fs::read_to_string(CONFIGURED_PORT) {
++        Ok(raw) => match raw.trim() {
++            "on" => direct.apply(DirectConfig { enabled: true, ..default }),
++            "off" => (),
++            text => match serde_json::from_str::<DirectConfig>(text) {
++                Ok(c) if c.enabled && (c.ipv4 || c.ipv6) => direct.apply(c),
++                Ok(c) if !c.enabled && (c.ipv4 || c.ipv6) => direct.config = c,
++                _ => direct.error = Some("Invalid config/direct-port".into()),
++            },
++        },
++        Err(err) if err.kind() == std::io::ErrorKind::NotFound => (),
++        Err(err) => direct.error = Some(format!("config/direct-port: {err}")),
+     }
+     assert!(DIRECT.set(std::sync::Mutex::new(direct)).is_ok());
+ }
+@@ -326,10 +363,21 @@ pub fn request_hook(req: &mut Request<Incoming>, mode: u8) -> Result<Option<Resp
+                 if !same_origin(headers, None) {
+                     return Ok(Some(response(StatusCode::FORBIDDEN, "Same-origin action required.")));
+                 }
+-                direct.apply(setting == "on");
++                let (ipv4, ipv6) = match req.uri().query() {
++                    None => (direct.config.ipv4, direct.config.ipv6),
++                    Some("ip=4") => (true, false),
++                    Some("ip=6") => (false, true),
++                    Some("ip=46") => (true, true),
++                    _ => return Ok(Some(response(StatusCode::BAD_REQUEST, "Select IPv4 or IPv6."))),
++                };
++                direct.apply(DirectConfig { enabled: setting == "on", ipv4, ipv6 });
+             }
+             let data = serde_json::json!({
+-                "enabled": direct.task.is_some(),
++                "enabled": direct.config.enabled,
++                "ipv4": direct.config.ipv4,
++                "ipv6": direct.config.ipv6,
++                "listening4": direct.tasks[0].is_some(),
++                "listening6": direct.tasks[1].is_some(),
+                 "error": direct.error,
+             });
+             return Ok(Some(Response::builder()

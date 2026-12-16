@@ -1,0 +1,75 @@
+diff --git a/www/MainView.js b/www/MainView.js
+index 6a68f8e..269bc6b 100644
+--- a/www/MainView.js
++++ b/www/MainView.js
+@@ -334,45 +334,53 @@ Ext.define('PBS.MainView', {
+                                     ja: ['HTTPS の待受を行ふ', 'ポート 8007 は使用中にて候'],
+                                     ko: ['HTTPS 聽取 켜기', '8007번 포구는 이미 使用중입니다'],
+                                 })[locale] || ['Enable HTTPS listener', 'Port 8007 is already in use'];
+-                                let enabled = false;
++                                let state;
+                                 const win = Ext.create('Ext.window.Window', {
+                                     title: 'HTTPS 8007', modal: true, bodyPadding: 14,
+                                     constrain: true,
+                                     width: Math.min(410, Ext.getBody().getViewSize().width - 24),
+                                     layout: 'anchor',
+                                     items: [
+-                                        { xtype: 'checkbox', boxLabel: label, disabled: true },
++                                        { xtype: 'checkbox', itemId: 'enabled', boxLabel: label, disabled: true },
++                                        { xtype: 'checkbox', itemId: 'ipv4', boxLabel: 'IPv4', disabled: true },
++                                        { xtype: 'checkbox', itemId: 'ipv6', boxLabel: 'IPv6', disabled: true },
+                                         { xtype: 'component', itemId: 'reason', anchor: '100%',
+-                                          style: 'color:var(--pwt-color-error, #c44);overflow-wrap:anywhere' },
++                                          style: 'color:var(--pwt-color-error, #c44);overflow-wrap:anywhere;white-space:pre-wrap' },
+                                     ],
+                                 });
+-                                const toggle = win.down('checkbox');
++                                const fields = win.query('checkbox');
++                                const [toggle, v4, v6] = fields;
+                                 const reason = win.down('#reason');
+-                                const update = async (action = '') => {
+-                                    toggle.disable();
++                                const update = async (save = false) => {
++                                    const ip = (v4.getValue() ? '4' : '') + (v6.getValue() ? '6' : '');
++                                    const action = toggle.getValue() ? '/enable' : '/disable';
++                                    fields.forEach(field => field.disable());
+                                     let message = '';
+                                     try {
+-                                        const res = await fetch(endpoint + action, {
+-                                            method: action ? 'POST' : 'GET', cache: 'no-store',
++                                        const res = await fetch(endpoint + (save ? `${action}?ip=${ip}` : ''), {
++                                            method: save ? 'POST' : 'GET', cache: 'no-store',
+                                             headers: { 'X-PBS-Action': '1' }, mode: 'same-origin',
+                                         });
+                                         if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+-                                        const data = await res.json();
+-                                        enabled = data.enabled;
+-                                        message = data.error || '';
+-                                        if (message.includes('os error 98')) message = busy;
++                                        state = await res.json();
++                                        message = (state.error || '').replace(/(IPv[46]: ).*os error 98.*$/gm, `$1${busy}`);
+                                     } catch (err) {
+                                         message = err.message;
+-                                        if (!action) return reason.destroyed || reason.update(Ext.String.htmlEncode(message));
+                                     }
+                                     if (win.destroyed) return;
+-                                    toggle.suspendEvent('change');
+-                                    toggle.setValue(enabled);
+-                                    toggle.resumeEvent('change');
+                                     reason.update(Ext.String.htmlEncode(message));
++                                    if (!state) return;
++                                    for (const field of fields) {
++                                        field.suspendEvent('change');
++                                        field.setValue(state[field.getItemId()]);
++                                        field.resumeEvent('change');
++                                    }
+                                     toggle.enable();
++                                    v4.setDisabled(!state.ipv6);
++                                    v6.setDisabled(!state.ipv4);
++                                    win.updateLayout();
+                                 };
+-                                toggle.on('change', (_, value) => update(value ? '/enable' : '/disable'));
++                                fields.forEach(field => field.on('change', () => update(true)));
+                                 win.show();
+                                 win.mon(Ext.GlobalEvents, 'resize', () => {
+                                     win.setWidth(Math.min(410, Ext.getBody().getViewSize().width - 24));

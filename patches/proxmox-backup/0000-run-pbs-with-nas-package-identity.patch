@@ -1,0 +1,1316 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index fe5d46e..95932a9 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -280,6 +280,8 @@ proxmox-rrd-api-types.workspace = true
+ # Local path overrides
+ # NOTE: You must run `cargo update` after changing this for it to take effect!
+ [patch.crates-io]
++proxmox-sys = { path = "package-proxmox/proxmox-sys" }
++proxmox-rest-server = { path = "package-proxmox/proxmox-rest-server" }
+ #pbs-api-types = { path = "../proxmox/pbs-api-types" }
+ #proxmox-access-log = { path = "../proxmox/proxmox-access-log" }
+ #proxmox-acme = { path = "../proxmox/proxmox-acme" }
+diff --git a/pbs-buildcfg/src/lib.rs b/pbs-buildcfg/src/lib.rs
+index 942ff35..0d6d5ac 100644
+--- a/pbs-buildcfg/src/lib.rs
++++ b/pbs-buildcfg/src/lib.rs
+@@ -15,37 +15,37 @@ pub const PROXMOX_PKG_RELEASE: &str = env!("CARGO_PKG_VERSION_PATCH");
+ pub const PROXMOX_PKG_REPOID: &str = env!("REPOID");
+ 
+ /// The configured configuration directory
+-pub const CONFIGDIR: &str = "/etc/proxmox-backup";
+-pub const JS_DIR: &str = "/usr/share/javascript/proxmox-backup";
++pub const CONFIGDIR: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config";
++pub const JS_DIR: &str = "/var/apps/appstore.proxmox.pbs/target/share/javascript/proxmox-backup";
+ 
+ /// Unix system user used by proxmox-backup-proxy
+-pub const BACKUP_USER_NAME: &str = "backup";
++pub const BACKUP_USER_NAME: &str = "appstore-proxmox-pbs";
+ 
+ #[macro_export]
+ macro_rules! PROXMOX_BACKUP_RUN_DIR_M {
+     () => {
+-        "/run/proxmox-backup"
++        "/dev/shm/appstore.proxmox.pbs"
+     };
+ }
+ 
+ #[macro_export]
+ macro_rules! PROXMOX_BACKUP_STATE_DIR_M {
+     () => {
+-        "/var/lib/proxmox-backup"
++        "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/state"
+     };
+ }
+ 
+ #[macro_export]
+ macro_rules! PROXMOX_BACKUP_LOG_DIR_M {
+     () => {
+-        "/var/log/proxmox-backup"
++        "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/state/log"
+     };
+ }
+ 
+ #[macro_export]
+ macro_rules! PROXMOX_BACKUP_CACHE_DIR_M {
+     () => {
+-        "/var/cache/proxmox-backup"
++        "/dev/shm/appstore.proxmox.pbs/cache"
+     };
+ }
+ 
+@@ -115,7 +115,7 @@ pub const APT_PKG_STATE_FN: &str = concat!(PROXMOX_BACKUP_STATE_DIR_M!(), "/pkg-
+ #[macro_export]
+ macro_rules! configdir {
+     ($subdir:expr) => {
+-        concat!("/etc/proxmox-backup", $subdir)
++        concat!("/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config", $subdir)
+     };
+ }
+ 
+diff --git a/pbs-config/src/acl.rs b/pbs-config/src/acl.rs
+index 584238c..755027d 100644
+--- a/pbs-config/src/acl.rs
++++ b/pbs-config/src/acl.rs
+@@ -692,9 +692,9 @@ impl AclTree {
+ }
+ 
+ /// Filename where [`AclTree`] is stored.
+-pub const ACL_CFG_FILENAME: &str = "/etc/proxmox-backup/acl.cfg";
++pub const ACL_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/acl.cfg";
+ /// Path used to lock the [`AclTree`] when modifying.
+-pub const ACL_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.acl.lck";
++pub const ACL_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.acl.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/datastore.rs b/pbs-config/src/datastore.rs
+index 2a200b3..7279aa9 100644
+--- a/pbs-config/src/datastore.rs
++++ b/pbs-config/src/datastore.rs
+@@ -27,8 +27,8 @@ fn init() -> SectionConfig {
+     config
+ }
+ 
+-pub const DATASTORE_CFG_FILENAME: &str = "/etc/proxmox-backup/datastore.cfg";
+-pub const DATASTORE_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.datastore.lck";
++pub const DATASTORE_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/datastore.cfg";
++pub const DATASTORE_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.datastore.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/drive.rs b/pbs-config/src/drive.rs
+index 1b8f62a..a61db31 100644
+--- a/pbs-config/src/drive.rs
++++ b/pbs-config/src/drive.rs
+@@ -56,9 +56,9 @@ fn init() -> SectionConfig {
+ }
+ 
+ /// Configuration file name
+-pub const DRIVE_CFG_FILENAME: &str = "/etc/proxmox-backup/tape.cfg";
++pub const DRIVE_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/tape.cfg";
+ /// Lock file name (used to prevent concurrent access)
+-pub const DRIVE_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.tape.lck";
++pub const DRIVE_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.tape.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/encryption_keys.rs b/pbs-config/src/encryption_keys.rs
+index 180f2d7..7effc44 100644
+--- a/pbs-config/src/encryption_keys.rs
++++ b/pbs-config/src/encryption_keys.rs
+@@ -110,7 +110,7 @@ pub fn store_key(id: &str, key: &KeyConfig) -> Result<(), Error> {
+     let backup_user = proxmox_product_config::get_api_user();
+     let dir_options = CreateOptions::new()
+         .perm(Mode::from_bits_truncate(0o0750))
+-        .owner(Uid::from_raw(0))
++        .owner(crate::priv_user()?.uid)
+         .group(backup_user.gid);
+ 
+     proxmox_sys::fs::ensure_dir_exists(ENCRYPTION_KEYS_DIR, &dir_options, true)?;
+@@ -138,7 +138,7 @@ pub fn store_key(id: &str, key: &KeyConfig) -> Result<(), Error> {
+         &key_path,
+         true,
+         Some(keyfile_mode),
+-        Some(Uid::from_raw(0)),
++        Some(crate::priv_user()?.uid),
+         Some(backup_user.gid),
+     )?;
+ 
+diff --git a/pbs-config/src/lib.rs b/pbs-config/src/lib.rs
+index b500628..1546c44 100644
+--- a/pbs-config/src/lib.rs
++++ b/pbs-config/src/lib.rs
+@@ -48,7 +48,7 @@ pub fn priv_user() -> Result<nix::unistd::User, Error> {
+     if cfg!(test) {
+         Ok(User::from_uid(Uid::current())?.expect("current user does not exist"))
+     } else {
+-        User::from_name("root")?.ok_or_else(|| format_err!("Unable to lookup superuser."))
++        backup_user()
+     }
+ }
+ 
+diff --git a/pbs-config/src/media_pool.rs b/pbs-config/src/media_pool.rs
+index c688f1c..b521c0c 100644
+--- a/pbs-config/src/media_pool.rs
++++ b/pbs-config/src/media_pool.rs
+@@ -36,9 +36,9 @@ fn init() -> SectionConfig {
+ }
+ 
+ /// Configuration file name
+-pub const MEDIA_POOL_CFG_FILENAME: &str = "/etc/proxmox-backup/media-pool.cfg";
++pub const MEDIA_POOL_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/media-pool.cfg";
+ /// Lock file name (used to prevent concurrent access)
+-pub const MEDIA_POOL_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.media-pool.lck";
++pub const MEDIA_POOL_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.media-pool.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/metrics.rs b/pbs-config/src/metrics.rs
+index dcadf70..a5eb5aa 100644
+--- a/pbs-config/src/metrics.rs
++++ b/pbs-config/src/metrics.rs
+@@ -37,8 +37,8 @@ fn init() -> SectionConfig {
+     config
+ }
+ 
+-pub const METRIC_SERVER_CFG_FILENAME: &str = "/etc/proxmox-backup/metricserver.cfg";
+-pub const METRIC_SERVER_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.metricserver.lck";
++pub const METRIC_SERVER_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/metricserver.cfg";
++pub const METRIC_SERVER_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.metricserver.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/prune.rs b/pbs-config/src/prune.rs
+index 3478733..27f8661 100644
+--- a/pbs-config/src/prune.rs
++++ b/pbs-config/src/prune.rs
+@@ -24,8 +24,8 @@ fn init() -> SectionConfig {
+     config
+ }
+ 
+-pub const PRUNE_CFG_FILENAME: &str = "/etc/proxmox-backup/prune.cfg";
+-pub const PRUNE_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.prune.lck";
++pub const PRUNE_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/prune.cfg";
++pub const PRUNE_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.prune.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/remote.rs b/pbs-config/src/remote.rs
+index 25b5870..169dfcb 100644
+--- a/pbs-config/src/remote.rs
++++ b/pbs-config/src/remote.rs
+@@ -27,8 +27,8 @@ fn init() -> SectionConfig {
+     config
+ }
+ 
+-pub const REMOTE_CFG_FILENAME: &str = "/etc/proxmox-backup/remote.cfg";
+-pub const REMOTE_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.remote.lck";
++pub const REMOTE_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/remote.cfg";
++pub const REMOTE_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.remote.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/sync.rs b/pbs-config/src/sync.rs
+index f8b2655..f703f81 100644
+--- a/pbs-config/src/sync.rs
++++ b/pbs-config/src/sync.rs
+@@ -27,8 +27,8 @@ fn init() -> SectionConfig {
+     config
+ }
+ 
+-pub const SYNC_CFG_FILENAME: &str = "/etc/proxmox-backup/sync.cfg";
+-pub const SYNC_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.sync.lck";
++pub const SYNC_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/sync.cfg";
++pub const SYNC_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.sync.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/tape_job.rs b/pbs-config/src/tape_job.rs
+index 66b6a8b..02c2669 100644
+--- a/pbs-config/src/tape_job.rs
++++ b/pbs-config/src/tape_job.rs
+@@ -26,8 +26,8 @@ fn init() -> SectionConfig {
+     config
+ }
+ 
+-pub const TAPE_JOB_CFG_FILENAME: &str = "/etc/proxmox-backup/tape-job.cfg";
+-pub const TAPE_JOB_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.tape-job.lck";
++pub const TAPE_JOB_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/tape-job.cfg";
++pub const TAPE_JOB_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.tape-job.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/traffic_control.rs b/pbs-config/src/traffic_control.rs
+index f696ad6..ba3daa1 100644
+--- a/pbs-config/src/traffic_control.rs
++++ b/pbs-config/src/traffic_control.rs
+@@ -31,9 +31,9 @@ fn init() -> SectionConfig {
+ }
+ 
+ /// Configuration file name
+-pub const TRAFFIC_CONTROL_CFG_FILENAME: &str = "/etc/proxmox-backup/traffic-control.cfg";
++pub const TRAFFIC_CONTROL_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/traffic-control.cfg";
+ /// Lock file name (used to prevent concurrent access)
+-pub const TRAFFIC_CONTROL_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.traffic-control.lck";
++pub const TRAFFIC_CONTROL_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.traffic-control.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/user.rs b/pbs-config/src/user.rs
+index cb2f6db..8887b3f 100644
+--- a/pbs-config/src/user.rs
++++ b/pbs-config/src/user.rs
+@@ -40,8 +40,8 @@ fn init() -> SectionConfig {
+     config
+ }
+ 
+-pub const USER_CFG_FILENAME: &str = "/etc/proxmox-backup/user.cfg";
+-pub const USER_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.user.lck";
++pub const USER_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/user.cfg";
++pub const USER_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.user.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-config/src/verify.rs b/pbs-config/src/verify.rs
+index 5eece27..68bc48f 100644
+--- a/pbs-config/src/verify.rs
++++ b/pbs-config/src/verify.rs
+@@ -30,8 +30,8 @@ fn init() -> SectionConfig {
+     config
+ }
+ 
+-pub const VERIFICATION_CFG_FILENAME: &str = "/etc/proxmox-backup/verification.cfg";
+-pub const VERIFICATION_CFG_LOCKFILE: &str = "/etc/proxmox-backup/.verification.lck";
++pub const VERIFICATION_CFG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/verification.cfg";
++pub const VERIFICATION_CFG_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.verification.lck";
+ 
+ /// Get exclusive lock
+ pub fn lock_config() -> Result<BackupLockGuard, Error> {
+diff --git a/pbs-datastore/src/backup_info.rs b/pbs-datastore/src/backup_info.rs
+index cce2b69..45e0e1c 100644
+--- a/pbs-datastore/src/backup_info.rs
++++ b/pbs-datastore/src/backup_info.rs
+@@ -27,7 +27,7 @@ use crate::move_journal;
+ use crate::s3::S3_CONTENT_PREFIX;
+ use crate::{DataBlob, DataStore, DatastoreBackend};
+ 
+-pub const DATASTORE_LOCKS_DIR: &str = "/run/proxmox-backup/locks";
++pub const DATASTORE_LOCKS_DIR: &str = "/dev/shm/appstore.proxmox.pbs/locks";
+ pub const PROTECTED_MARKER_FILENAME: &str = ".protected";
+ 
+ proxmox_schema::const_regex! {
+@@ -36,12 +36,12 @@ proxmox_schema::const_regex! {
+ 
+ // TODO: Remove with PBS 5
+ // Note: The `expect()` call here will only happen if we can neither confirm nor deny the existence
+-// of the file. this should only happen if a user messes with the `/run/proxmox-backup` directory.
++// of the file. this should only happen if a user messes with the `/dev/shm/appstore.proxmox.pbs` directory.
+ // if that happens, a lot more should fail as we rely on the existence of the directory throughout
+ // the code. so just panic with a reasonable message.
+ pub(crate) static OLD_LOCKING: LazyLock<bool> = LazyLock::new(|| {
+-    std::fs::exists("/run/proxmox-backup/old-locking")
+-        .expect("cannot read `/run/proxmox-backup`, please check permissions")
++    std::fs::exists("/dev/shm/appstore.proxmox.pbs/old-locking")
++        .expect("cannot read `/dev/shm/appstore.proxmox.pbs`, please check permissions")
+ });
+ 
+ /// BackupGroup is a directory containing a list of BackupDir
+diff --git a/pbs-datastore/src/chunk_store.rs b/pbs-datastore/src/chunk_store.rs
+index a3cc47d..b4baf40 100644
+--- a/pbs-datastore/src/chunk_store.rs
++++ b/pbs-datastore/src/chunk_store.rs
+@@ -127,7 +127,10 @@ impl ChunkStore {
+             Err(err) => bail!("unable to create chunk store '{name}' at {base:?} - {err}"),
+             Ok(res) => {
+                 if !res {
+-                    nix::unistd::chown(&base, Some(uid), Some(gid))?
++                    use std::os::unix::fs::MetadataExt;
++                    if std::fs::symlink_metadata(&base)?.uid() != uid.as_raw() {
++                        bail!("datastore directory does not belong to the application user");
++                    }
+                 }
+             }
+         }
+@@ -907,7 +910,6 @@ impl ChunkStore {
+             Ok(stat) => {
+                 let backup_user = proxmox_product_config::get_api_user();
+                 if stat.st_uid != u32::from(backup_user.uid)
+-                    || stat.st_gid != u32::from(backup_user.gid)
+                     || stat.st_mode & 0o777 != file_mode
+                 {
+                     bail!(
+diff --git a/pbs-datastore/src/datastore.rs b/pbs-datastore/src/datastore.rs
+index e6766a3..1e32b1d 100644
+--- a/pbs-datastore/src/datastore.rs
++++ b/pbs-datastore/src/datastore.rs
+@@ -79,7 +79,7 @@ pub const GROUP_OWNER_FILE_NAME: &str = "owner";
+ /// Filename for in-use marker stored on S3 object store backend
+ pub const S3_DATASTORE_IN_USE_MARKER: &str = ".in-use";
+ /// Base directory for storing shared memory mapped s3 request counters
+-pub const S3_CLIENT_REQUEST_COUNTER_BASE_PATH: &str = "/var/lib/proxmox-backup/s3-statistics";
++pub const S3_CLIENT_REQUEST_COUNTER_BASE_PATH: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/state/s3-statistics";
+ pub(crate) const NAMESPACE_MARKER_FILENAME: &str = ".namespace";
+ const S3_CLIENT_RATE_LIMITER_BASE_PATH: &str = pbs_buildcfg::rundir!("/s3/shmem/tbf");
+ // s3 put request times out after upload_size / 1 Kib/s, so about 2.3 hours for 8 MiB
+diff --git a/pbs-datastore/src/move_journal.rs b/pbs-datastore/src/move_journal.rs
+index a678115..fa6384d 100644
+--- a/pbs-datastore/src/move_journal.rs
++++ b/pbs-datastore/src/move_journal.rs
+@@ -38,7 +38,7 @@
+ //! drain's `open_index_reader` returns `None` and skips, and the truncate step clears it. This is
+ //! handled by the existing vanished-file logic in the caller.
+ //!
+-//! The file lives under `/run/proxmox-backup/locks/<datastore>/move-journal`. Tmpfs is correct
++//! The file lives under `/dev/shm/appstore.proxmox.pbs/locks/<datastore>/move-journal`. Tmpfs is correct
+ //! here: a reboot aborts any in-progress GC, and the next GC rebuilds state from a fresh
+ //! `list_index_files()` against the post-move filesystem - there is nothing worth persisting.
+ 
+diff --git a/src/api2/access/mod.rs b/src/api2/access/mod.rs
+index 75ddc7a..a49387e 100644
+--- a/src/api2/access/mod.rs
++++ b/src/api2/access/mod.rs
+@@ -345,6 +345,12 @@ fn handle_ticket_toggle(
+     info: &'static ApiMethod,
+     mut rpcenv: Box<dyn RpcEnvironment>,
+ ) -> ApiResponseFuture {
++    let forbidden = param["username"].as_str()
++        .and_then(|uid| uid.parse::<pbs_api_types::Userid>().ok())
++        .is_some_and(|uid| matches!(uid.realm().as_str(), "pam" | "nas"));
++    if forbidden {
++        return Box::pin(async { Err(crate::package::unsupported()) });
++    }
+     // If the client specifies that they want to use HttpOnly cookies, prefer those.
+     if Some(true) == param["http-only"].take().as_bool() {
+         if let ApiHandler::AsyncHttpBodyParameters(handler) =
+diff --git a/src/api2/admin/datastore.rs b/src/api2/admin/datastore.rs
+index 823d9fd..738b886 100644
+--- a/src/api2/admin/datastore.rs
++++ b/src/api2/admin/datastore.rs
+@@ -263,7 +263,7 @@ pub async fn delete_group(
+         let error_msg = if datastore.old_locking() {
+             "could not remove empty groups directories due to old locking mechanism.\n\
+             If you are an admin, please reboot PBS or ensure no old backup job is running anymore, \
+-            then remove the file '/run/proxmox-backup/old-locking', and reload all PBS daemons"
++            then remove the file '/dev/shm/appstore.proxmox.pbs/old-locking', and reload all PBS daemons"
+         } else if !delete_stats.all_removed() {
+             "group only partially deleted due to protected snapshots"
+         } else {
+diff --git a/src/api2/admin/namespace.rs b/src/api2/admin/namespace.rs
+index 19e1e8c..1a31b71 100644
+--- a/src/api2/admin/namespace.rs
++++ b/src/api2/admin/namespace.rs
+@@ -177,7 +177,7 @@ pub fn delete_namespace(
+             if datastore.old_locking() {
+                 "could not remove empty group directoriess due to old locking mechanism.\n\
+                 If you are an admin, please reboot PBS or ensure no old backup job is running \
+-                anymore, then remove the file '/run/proxmox-backup/old-locking', and reload all \
++                anymore, then remove the file '/dev/shm/appstore.proxmox.pbs/old-locking', and reload all \
+                 PBS daemons"
+             } else {
+                 "group only partially deleted due to protected snapshots"
+diff --git a/src/api2/config/datastore.rs b/src/api2/config/datastore.rs
+index 350e48a..f417205 100644
+--- a/src/api2/config/datastore.rs
++++ b/src/api2/config/datastore.rs
+@@ -110,7 +110,11 @@ pub(crate) fn do_create_datastore(
+     reuse_datastore: bool,
+     overwrite_in_use: bool,
+ ) -> Result<(), Error> {
++    if datastore.backing_device.is_some() {
++        return Err(crate::package::unsupported());
++    }
+     let path: PathBuf = datastore.absolute_path().into();
++    crate::package::check_datastore(&path)?;
+ 
+     if path.parent().is_none() && datastore.backing_device.is_none() {
+         bail!("cannot create datastore in root path");
+diff --git a/src/api2/config/sync.rs b/src/api2/config/sync.rs
+index 2afd688..67e27e9 100644
+--- a/src/api2/config/sync.rs
++++ b/src/api2/config/sync.rs
+@@ -267,6 +267,9 @@ pub fn create_sync_job(
+         bail!("permission check failed");
+     }
+ 
++    if config.run_on_mount == Some(true) || config.unmount_on_done == Some(true) {
++        return Err(crate::package::unsupported());
++    }
+     if config.remote.is_none() && config.store.eq(&config.remote_store) {
+         bail!("source and target datastore can't be the same");
+     }
+@@ -653,6 +656,9 @@ fn do_update_sync_job_config(
+     if let Some(verified_only) = update.verified_only {
+         data.verified_only = Some(verified_only);
+     }
++    if update.run_on_mount == Some(true) || update.unmount_on_done == Some(true) {
++        return Err(crate::package::unsupported());
++    }
+     if let Some(run_on_mount) = update.run_on_mount {
+         data.run_on_mount = Some(run_on_mount);
+     }
+diff --git a/src/auth.rs b/src/auth.rs
+index 46f53c8..e04c89c 100644
+--- a/src/auth.rs
++++ b/src/auth.rs
+@@ -78,8 +78,8 @@ impl Authenticator for PbsAuthenticator {
+         let mode = nix::sys::stat::Mode::from_bits_truncate(0o0600);
+         let options = proxmox_sys::fs::CreateOptions::new()
+             .perm(mode)
+-            .owner(nix::unistd::ROOT)
+-            .group(nix::unistd::Gid::from_raw(0));
++            .owner(pbs_config::priv_user()?.uid)
++            .group(pbs_config::priv_user()?.gid);
+ 
+         let data = serde_json::to_vec_pretty(&data)?;
+         proxmox_sys::fs::replace_file(SHADOW_CONFIG_FILENAME, &data, options, true)?;
+@@ -98,8 +98,8 @@ impl Authenticator for PbsAuthenticator {
+         let mode = nix::sys::stat::Mode::from_bits_truncate(0o0600);
+         let options = proxmox_sys::fs::CreateOptions::new()
+             .perm(mode)
+-            .owner(nix::unistd::ROOT)
+-            .group(nix::unistd::Gid::from_raw(0));
++            .owner(pbs_config::priv_user()?.uid)
++            .group(pbs_config::priv_user()?.gid);
+ 
+         let data = serde_json::to_vec_pretty(&data)?;
+         proxmox_sys::fs::replace_file(SHADOW_CONFIG_FILENAME, &data, options, true)?;
+@@ -322,7 +322,7 @@ pub(crate) fn lookup_authenticator(
+     realm: &RealmRef,
+ ) -> Result<Box<dyn Authenticator + Send + Sync>, Error> {
+     match realm.as_str() {
+-        "pam" => Ok(Box::new(proxmox_auth_api::Pam::new("proxmox-backup-auth"))),
++        "pam" | "nas" => Err(crate::package::unsupported()),
+         "pbs" => Ok(Box::new(PbsAuthenticator)),
+         realm => {
+             let (domains, _digest) = pbs_config::domains::config()?;
+diff --git a/src/bin/proxmox-backup-api.rs b/src/bin/proxmox-backup-api.rs
+index e4ad903..c80b48a 100644
+--- a/src/bin/proxmox-backup-api.rs
++++ b/src/bin/proxmox-backup-api.rs
+@@ -4,8 +4,6 @@ use std::pin::{Pin, pin};
+ use anyhow::{Error, bail};
+ use hyper::StatusCode;
+ use hyper::http::Response;
+-use hyper_util::server::graceful::GracefulShutdown;
+-use tokio::net::TcpListener;
+ use tracing::level_filters::LevelFilter;
+ 
+ use proxmox_http::Body;
+@@ -91,7 +89,7 @@ async fn run() -> Result<(), Error> {
+         .group(backup_user.gid);
+     let log_file_opts = file_opts.perm(nix::sys::stat::Mode::from_bits_truncate(0o640));
+ 
+-    let config = ApiConfig::new(pbs_buildcfg::JS_DIR, RpcEnvironmentType::PRIVILEGED)
++    let mut config = ApiConfig::new(pbs_buildcfg::JS_DIR, RpcEnvironmentType::PRIVILEGED)
+         .index_handler_func(|_, _| get_index())
+         .auth_handler_func(|h, m| Box::pin(check_pbs_auth(h, m)))
+         .auth_cookie_name(proxmox_backup::auth_helpers::get_auth_cookie_name())
+@@ -109,38 +107,15 @@ async fn run() -> Result<(), Error> {
+             &mut command_sock,
+         )?;
+ 
++    config.package_request = Some(proxmox_backup::package::request_hook);
+     let rest_server = RestServer::new(config);
+     proxmox_rest_server::init_worker_tasks(
+         pbs_buildcfg::PROXMOX_BACKUP_LOG_DIR_M!().into(),
+         file_opts,
+     )?;
+ 
+-    // http server future:
+-    let server = proxmox_daemon::server::create_daemon(
+-        ([127, 0, 0, 1], 82).into(),
+-        move |listener: TcpListener| {
+-            Ok(async move {
+-                proxmox_systemd::notify::SystemdNotify::Ready.notify()?;
+-                let graceful = GracefulShutdown::new();
+-                loop {
+-                    tokio::select! {
+-                        incoming = listener.accept() => {
+-                            let (conn, _) = incoming?;
+-                            let api_service = rest_server.api_service(&conn)?;
+-                            let watcher = graceful.watcher();
+-                            tokio::spawn(async move { api_service.serve(conn, Some(watcher)).await });
+-                        },
+-                        _shutdown = proxmox_daemon::shutdown_future() => {
+-                            break;
+-                        },
+-                    }
+-                }
+-                log::info!("shutting down..");
+-                graceful.shutdown().await;
+-                Ok(())
+-            })
+-        },
+-        Some(pbs_buildcfg::PROXMOX_BACKUP_API_PID_FN),
++    let server = proxmox_backup::package::serve_unix(
++        &rest_server, pbs_buildcfg::rundir!("/api.sock"), 2,
+     );
+ 
+     proxmox_rest_server::write_pid(pbs_buildcfg::PROXMOX_BACKUP_API_PID_FN)?;
+@@ -170,6 +145,7 @@ async fn run() -> Result<(), Error> {
+         }
+     });
+ 
++    proxmox_backup::package::ensure_default_datastore()?;
+     start_notification_worker();
+ 
+     server.await?;
+diff --git a/src/bin/proxmox-backup-proxy.rs b/src/bin/proxmox-backup-proxy.rs
+index 72843f5..cd27bfd 100644
+--- a/src/bin/proxmox-backup-proxy.rs
++++ b/src/bin/proxmox-backup-proxy.rs
+@@ -1,4 +1,5 @@
+ use std::path::{Path, PathBuf};
++use proxmox_backup::package;
+ use std::pin::pin;
+ use std::sync::atomic::Ordering;
+ use std::sync::{Arc, Mutex};
+@@ -64,7 +65,7 @@ fn main() -> Result<(), Error> {
+     let running_uid = nix::unistd::Uid::effective();
+     let running_gid = nix::unistd::Gid::effective();
+ 
+-    if running_uid != backup_user.uid || running_gid != backup_user.gid {
++    if running_uid != backup_user.uid || running_uid.is_root() {
+         bail!(
+             "proxy not running as backup user or group (got uid {running_uid} gid {running_gid})"
+         );
+@@ -77,7 +78,7 @@ fn main() -> Result<(), Error> {
+ /// check for a cookie with the user-preferred language, fallback to the config one if not set or
+ /// not existing
+ fn get_language(headers: &hyper::http::HeaderMap) -> String {
+-    let exists = |l: &str| Path::new(&format!("/usr/share/pbs-i18n/pbs-lang-{l}.js")).exists();
++    let exists = |l: &str| Path::new(&format!("/var/apps/appstore.proxmox.pbs/target/share/pbs-i18n/pbs-lang-{l}.js")).exists();
+ 
+     match cookie_from_header(headers, "PBSLangCookie") {
+         Some(cookie_lang) if exists(&cookie_lang) => cookie_lang,
+@@ -93,7 +94,7 @@ fn get_theme(headers: &hyper::http::HeaderMap) -> String {
+         t.len() < 32
+             && !t.contains('/')
+             && Path::new(&format!(
+-                "/usr/share/javascript/proxmox-widget-toolkit/themes/theme-{t}.css"
++                "/var/apps/appstore.proxmox.pbs/target/share/javascript/proxmox-widget-toolkit/themes/theme-{t}.css"
+             ))
+             .exists()
+     };
+@@ -161,6 +162,8 @@ async fn get_index_future(env: RestEnvironment, parts: Parts) -> Response<Body>
+         "consentText": consent,
+     });
+ 
++    let mut data = data;
++    data["basePath"] = if package::gateway(&parts.headers) { package::PREFIX.into() } else { "".into() };
+     let (ct, index) = match api.render_template(template_file, &data) {
+         Ok(index) => ("text/html", index),
+         Err(err) => ("text/plain", format!("Error rendering template: {err}")),
+@@ -198,20 +201,19 @@ async fn run() -> Result<(), Error> {
+         .auth_handler_func(|h, m| Box::pin(check_pbs_auth(h, m)))
+         .auth_cookie_name(proxmox_backup::auth_helpers::get_auth_cookie_name())
+         .register_template("index", &indexpath)?
+-        .register_template("console", "/usr/share/pve-xtermjs/index.html.hbs")?
+         .default_api2_handler(&proxmox_backup::api2::ROUTER)
+         .aliases([
+             ("novnc", "/usr/share/novnc-pve"),
+-            ("extjs", "/usr/share/javascript/extjs"),
+-            ("qrcodejs", "/usr/share/javascript/qrcodejs"),
+-            ("fontawesome", "/usr/share/fonts-font-awesome"),
++            ("extjs", "/var/apps/appstore.proxmox.pbs/target/share/javascript/extjs"),
++            ("qrcodejs", "/var/apps/appstore.proxmox.pbs/target/share/javascript/qrcodejs"),
++            ("fontawesome", "/var/apps/appstore.proxmox.pbs/target/share/fonts-font-awesome"),
+             ("xtermjs", "/usr/share/pve-xtermjs"),
+-            ("locale", "/usr/share/pbs-i18n"),
++            ("locale", "/var/apps/appstore.proxmox.pbs/target/share/pbs-i18n"),
+             (
+                 "widgettoolkit",
+-                "/usr/share/javascript/proxmox-widget-toolkit",
++                "/var/apps/appstore.proxmox.pbs/target/share/javascript/proxmox-widget-toolkit",
+             ),
+-            ("docs", "/usr/share/doc/proxmox-backup/html"),
++            ("docs", "/var/apps/appstore.proxmox.pbs/target/share/doc/proxmox-backup/html"),
+         ]);
+ 
+     if let Ok(real_ip_header) = std::env::var("PROXY_REAL_IP_HEADER") {
+@@ -256,14 +258,18 @@ async fn run() -> Result<(), Error> {
+             &mut command_sock,
+         )?;
+ 
+-    let rest_server = RestServer::new(config);
++    config.package_request = Some(package::request_hook);
++    config.package_response = Some(package::rewrite_gateway_response);
++    config = config.privileged_addr(std::os::unix::net::SocketAddr::from_pathname(pbs_buildcfg::rundir!("/api.sock"))?);
++    let rest_server = Arc::new(RestServer::new(config));
++    let gateway_server = Arc::clone(&rest_server);
+     let redirector = Redirector::new();
+     proxmox_rest_server::init_worker_tasks(
+         pbs_buildcfg::PROXMOX_BACKUP_LOG_DIR_M!().into(),
+         file_opts,
+     )?;
+ 
+-    //openssl req -x509 -newkey rsa:4096 -keyout /etc/proxmox-backup/proxy.key -out /etc/proxmox-backup/proxy.pem -nodes
++    //openssl req -x509 -newkey rsa:4096 -keyout /var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/proxy.key -out /var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/proxy.pem -nodes
+ 
+     // we build the initial acceptor here as we cannot start if this fails
+     let acceptor = make_tls_acceptor()?;
+@@ -311,6 +317,7 @@ async fn run() -> Result<(), Error> {
+     let server = proxmox_daemon::server::create_daemon(
+         ([0, 0, 0, 0, 0, 0, 0, 0], 8007).into(),
+         move |listener| {
++            std::fs::write(pbs_buildcfg::rundir!("/direct.ready"), b"8007\n")?;
+             let (mut secure_connections, mut insecure_connections) =
+                 connections.accept_tls_optional(listener, acceptor);
+ 
+@@ -424,7 +431,16 @@ async fn run() -> Result<(), Error> {
+     metric_collection::start_collection_task();
+     start_traffic_control_updater();
+ 
+-    server.await?;
++    let gateway = package::serve_unix(&gateway_server, "/var/apps/appstore.proxmox.pbs/target/app.sock", 1);
++    let direct = async {
++        if std::fs::read_to_string(package::CONFIGURED_PORT).is_ok_and(|v| v.trim() == "on") {
++            if let Err(err) = server.await {
++                log::error!("Direct HTTPS listener on port 8007: {err}");
++            }
++        }
++        Ok::<(), Error>(())
++    };
++    tokio::try_join!(gateway, direct)?;
+     log::info!("server shutting down, waiting for active workers to complete");
+     proxmox_rest_server::last_worker_future().await;
+     log::info!("done - exit server");
+@@ -514,7 +530,6 @@ async fn schedule_tasks() -> Result<(), Error> {
+     schedule_datastore_prune_jobs().await;
+     schedule_datastore_sync_jobs().await;
+     schedule_datastore_verify_jobs().await;
+-    schedule_tape_backup_jobs().await;
+     schedule_task_log_rotate().await;
+     schedule_notification_threshold_counter_reset().await;
+ 
+@@ -686,6 +701,10 @@ async fn schedule_datastore_sync_jobs() {
+             None => continue,
+         };
+ 
++        if job_config.run_on_mount == Some(true) || job_config.unmount_on_done == Some(true) {
++            log::warn!("Skipping sync job {job_id}: removable datastore operations are unavailable");
++            continue;
++        }
+         let worker_type = "syncjob";
+         if check_schedule(worker_type, &event_str, &job_id) {
+             let job = match Job::new(worker_type, &job_id) {
+diff --git a/src/config/mod.rs b/src/config/mod.rs
+index 9868318..fea71f1 100644
+--- a/src/config/mod.rs
++++ b/src/config/mod.rs
+@@ -28,7 +28,6 @@ pub fn check_configdir_permissions() -> Result<(), Error> {
+ 
+     let backup_user = proxmox_product_config::get_api_user();
+     let backup_uid = backup_user.uid.as_raw();
+-    let backup_gid = backup_user.gid.as_raw();
+ 
+     try_block!({
+         let stat = nix::sys::stat::stat(cfgdir)?;
+@@ -36,10 +35,6 @@ pub fn check_configdir_permissions() -> Result<(), Error> {
+         if stat.st_uid != backup_uid {
+             bail!("wrong user ({} != {})", stat.st_uid, backup_uid);
+         }
+-        if stat.st_gid != backup_gid {
+-            bail!("wrong group ({} != {})", stat.st_gid, backup_gid);
+-        }
+-
+         let perm = stat.st_mode & 0o777;
+         if perm != 0o700 {
+             bail!("wrong permission ({:o} != {:o})", perm, 0o700);
+diff --git a/src/lib.rs b/src/lib.rs
+index 828f584..b1d900b 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -35,3 +35,5 @@ pub mod traffic_control_cache;
+ pub fn cert_info() -> Result<CertInfo, anyhow::Error> {
+     CertInfo::from_path(PathBuf::from(configdir!("/proxy.pem")))
+ }
++
++pub mod package;
+diff --git a/src/package.rs b/src/package.rs
+new file mode 100644
+index 0000000..3ae1382
+--- /dev/null
++++ b/src/package.rs
+@@ -0,0 +1,355 @@
++//! NAS package transport, account binding and host-operation policy.
++use std::os::unix::fs::PermissionsExt;
++use std::path::{Component, Path};
++
++use anyhow::{Error, bail};
++use hyper::body::Incoming;
++use hyper::header::{self, HeaderMap, HeaderValue};
++use hyper::{Method, Request, Response, StatusCode};
++use pbs_api_types::{Authid, User, Userid};
++use pbs_buildcfg::configdir;
++use proxmox_auth_api::{Keyring, api::ApiTicket, ticket::Ticket};
++use proxmox_http::Body;
++use proxmox_rest_server::{RestServer, cookie_from_header};
++use proxmox_router::http_err;
++use tokio::net::UnixListener;
++
++pub const PREFIX: &str = "/app/appstore-proxmox-pbs";
++pub const CONFIGURED_PORT: &str = configdir!("/direct-port");
++pub const DATASTORES: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/datastores";
++const ADMIN_OWNER: &str = configdir!("/nas-admin");
++const NAS_HEADER: &str = "x-pbs-package-nas-user";
++const GATEWAY_HEADER: &str = "x-pbs-package-gateway";
++const NAS_COOKIE: &str = "PBSNasSession";
++const LOCAL_SCOPE: &str = "PBSLocalScope";
++const TICKET_PREFIX: &str = "PBS-NAS";
++
++struct Identity {
++    userid: Userid,
++    name: String,
++    admin: bool,
++}
++
++fn one_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&'a str> {
++    let mut values = headers.get_all(name).iter();
++    let header = values.next()?.to_str().ok()?;
++    values.next().is_none().then_some(header)
++}
++
++fn identity(headers: &HeaderMap) -> Option<Identity> {
++    let uid = one_header(headers, "x-trim-userid")?;
++    if uid.len() > 20 || uid.is_empty() || !uid.bytes().all(|byte| byte.is_ascii_digit()) {
++        return None;
++    }
++    let canonical = uid.parse::<u64>().ok()?.to_string();
++    if canonical != uid { return None; }
++    let admin = match one_header(headers, "x-trim-isadmin")? {
++        "true" => true,
++        "false" => false,
++        _ => return None,
++    };
++    let name = one_header(headers, "x-trim-username").unwrap_or(uid);
++    Some(Identity { userid: format!("uid-{uid}@nas").parse().ok()?, name: name.chars().take(128).collect(), admin })
++}
++
++fn initial_owner() -> Result<Option<String>, Error> {
++    proxmox_sys::fs::file_read_optional_string(ADMIN_OWNER)
++}
++
++fn provision(account: &Identity) -> Result<(), Error> {
++    let _user_lock = pbs_config::user::lock_config()?;
++    let owner = initial_owner()?;
++    if owner.is_none() && !account.admin {
++        return Err(http_err!(FORBIDDEN, "A NAS administrator must initialize this application."));
++    }
++    let userid = &account.userid;
++    let (mut config, _) = pbs_config::user::config()?;
++    if !config.sections.contains_key(userid.as_str()) {
++        let user = User {
++            userid: userid.clone(), comment: Some(format!("NAS account {}", account.name)),
++            firstname: None, lastname: None, email: None, expire: None, enable: None,
++        };
++        config.set_data(userid.as_str(), "user", &user)?;
++        pbs_config::user::save_config(&config)?;
++    }
++    if owner.is_none() {
++        use nix::sys::stat::Mode;
++        use proxmox_sys::fs::{CreateOptions, replace_file};
++        // Persist the owner before assigning privileges. A retry by the same NAS admin
++        // can finish initialization if writing the ACL was interrupted.
++        replace_file(ADMIN_OWNER, userid.as_str().as_bytes(),
++            CreateOptions::new().perm(Mode::from_bits_truncate(0o600)), true)?;
++    }
++    if owner.as_deref().is_none_or(|owner| owner == userid.as_str()) && account.admin {
++        let _acl_lock = pbs_config::acl::lock_config()?;
++        let (mut acl, _) = pbs_config::acl::config()?;
++        acl.insert_user_role("/", &Authid::from(userid.clone()), "Admin", true);
++        pbs_config::acl::save_config(&acl)?;
++    }
++    Ok(())
++}
++
++fn session_key() -> Keyring {
++    Keyring::with_hmac_key(crate::auth_helpers::csrf_secret().clone())
++}
++
++fn response(status: StatusCode, text: &str) -> Response<Body> {
++    Response::builder().status(status)
++        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
++        .header(header::CACHE_CONTROL, "private, no-store")
++        .body(text.to_owned().into()).unwrap()
++}
++
++fn redirect(location: &str) -> Response<Body> {
++    let mut result = response(StatusCode::SEE_OTHER, "");
++    result.headers_mut().insert(header::LOCATION, location.parse().unwrap());
++    result
++}
++
++fn html(text: String) -> Response<Body> {
++    let mut result = response(StatusCode::OK, &text);
++    result.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
++    result.headers_mut().insert(header::CONTENT_SECURITY_POLICY,
++        HeaderValue::from_static("default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'self'; base-uri 'none'"));
++    result
++}
++
++fn escape(text: &str) -> String {
++    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
++        .replace('"', "&quot;").replace('\'', "&#39;")
++}
++
++fn language(headers: &HeaderMap) -> &'static str {
++    let value = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()).unwrap_or("");
++    let first = value.split(',').next().unwrap_or("").to_ascii_lowercase();
++    if first.starts_with("zh-tw") || first.starts_with("zh-hk") { "zh-TW" }
++    else if first.starts_with("zh") { "zh-CN" }
++    else if first.starts_with("ja") { "ja-JP" }
++    else if first.starts_with("ko") { "ko-KR" }
++    else { "en" }
++}
++
++fn default_login(account: &Identity, headers: &HeaderMap) -> Response<Body> {
++    let lang = language(headers);
++    let (nas, local) = match lang {
++        "zh-CN" => ("使用当前 NAS 账号登录", "使用 PBS 账号登录"),
++        "zh-TW" => ("使用目前的 NAS 帳號登入", "使用 PBS 帳號登入"),
++        "ja-JP" => ("今の NAS 使用者名にて入る", "PBS 使用者名にて入る"),
++        "ko-KR" => ("현재 NAS 使用者計定으로 들어가기", "PBS 計定으로 들어가기"),
++        _ => ("Continue with the current NAS account", "Sign in with a PBS account"),
++    };
++    html(format!(r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Proxmox Backup Server</title><style>body{{margin:0;background:#f1f5f9;color:#172033;font:16px system-ui}}main{{max-width:30rem;margin:12vh auto;padding:2rem;background:white;border:1px solid #d4dce7;border-radius:10px}}h1{{margin:0 0 1rem;font-size:1.5rem}}button{{font:inherit;color:white;background:#185abd;border:0;border-radius:6px;padding:.65rem 1rem;cursor:pointer}}a{{color:#174b9f}}</style></head><body><main><h1>Proxmox Backup Server</h1><p>{}</p><form method="post" action="{PREFIX}/_nas/login"><button autofocus>{nas}</button></form><p><a href="{PREFIX}/?local=1">{local}</a></p></main></body></html>"#, escape(&account.name)))
++}
++
++pub fn gateway(headers: &HeaderMap) -> bool { headers.contains_key(GATEWAY_HEADER) }
++
++pub fn allow_auth(auth_id: &str, headers: &HeaderMap) -> bool {
++    let Ok(id) = auth_id.parse::<Authid>() else { return false; };
++    match id.user().realm().as_str() {
++        "pam" => false,
++        "nas" => !id.is_token() && one_header(headers, NAS_HEADER) == Some(id.user().as_str()),
++        _ => true,
++    }
++}
++
++pub fn unsupported() -> Error {
++    http_err!(NOT_IMPLEMENTED, "This operation is unavailable when PBS runs as an application user.")
++}
++
++fn privileged_route(path: &str, method: &Method) -> bool {
++    // Compare decoded components using the same single decode as the REST router.
++    let decoded = percent_encoding::percent_decode_str(path).decode_utf8_lossy();
++    let fields: Vec<_> = decoded.split('/').filter(|part| !part.is_empty()).collect();
++    match fields.as_slice() {
++        ["api2", _, "tape", ..] => true,
++        ["api2", _, "config", "tape-backup-job" | "tape-encryption-keys" | "acme", ..] => true,
++        ["api2", _, "nodes", _, "apt" | "subscription" | "disks" | "termproxy" | "vncwebsocket" | "syslog" | "journal" | "report" | "services", ..] => true,
++        ["api2", _, "nodes", _, "certificates", "acme", ..] => true,
++        ["api2", _, "nodes", _, "dns" | "network" | "time" | "status", ..] => *method != Method::GET,
++        ["api2", _, "admin", "datastore", _, "mount" | "unmount", ..] => true,
++        ["api2", _, "config", "notifications", "endpoints", "sendmail", ..] => true,
++        _ => false,
++    }
++}
++
++pub fn check_datastore(path: &Path) -> Result<(), Error> {
++    let relative = path.strip_prefix(DATASTORES).map_err(|_| {
++        http_err!(BAD_REQUEST, "The datastore path must be inside the application datastores directory.")
++    })?;
++    if relative.as_os_str().is_empty() || relative.components().any(|c| !matches!(c, Component::Normal(_))) {
++        bail!("invalid datastore directory");
++    }
++    let mut ancestor = Path::new(DATASTORES).to_path_buf();
++    for component in relative.components() {
++        ancestor.push(component);
++        match std::fs::symlink_metadata(&ancestor) {
++            Ok(metadata) if !metadata.is_dir() || metadata.file_type().is_symlink() => {
++                bail!("invalid datastore directory component: {}", ancestor.display());
++            }
++            Ok(_) => (),
++            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (),
++            Err(err) => return Err(err.into()),
++        }
++    }
++    Ok(())
++}
++
++// Mode 0 is public TCP, mode 1 is the NAS gateway socket, mode 2 is the private API socket.
++pub fn request_hook(req: &mut Request<Incoming>, mode: u8) -> Result<Option<Response<Body>>, Error> {
++    if mode != 2 {
++        req.headers_mut().remove(NAS_HEADER);
++        req.headers_mut().remove(GATEWAY_HEADER);
++    }
++    if mode == 1 {
++        let Some(account) = identity(req.headers()) else {
++            return Ok(Some(response(StatusCode::FORBIDDEN, "NAS session required.")));
++        };
++        let path = req.uri().path().to_owned();
++        if path == PREFIX { return Ok(Some(redirect(&format!("{PREFIX}/")))); }
++        let Some(stripped) = path.strip_prefix(PREFIX).filter(|p| p.starts_with('/')) else {
++            return Ok(Some(response(StatusCode::NOT_FOUND, "Not found")));
++        };
++        let query = req.uri().query().unwrap_or("").to_owned();
++        let headers = req.headers();
++        let valid_session = |cookie: &str, prefix: &str| {
++            cookie_from_header(headers, cookie)
++                .and_then(|value| Ticket::<Userid>::parse(&value).ok())
++                .and_then(|ticket| ticket.verify(&session_key(), prefix, None).ok())
++                .is_some_and(|id| id == account.userid)
++        };
++        let has_session = valid_session(NAS_COOKIE, TICKET_PREFIX)
++            && !(initial_owner()?.as_deref() == Some(account.userid.as_str()) && !account.admin);
++        let local_scope = valid_session(LOCAL_SCOPE, "PBS-NAS-LOCAL");
++        if stripped == "/" && query == "local=1" && !local_scope && *req.method() == Method::GET {
++            let scope = Ticket::new("PBS-NAS-LOCAL", &account.userid)?.sign(&session_key(), None)?;
++            let mut result = redirect(&format!("{PREFIX}/?local=1"));
++            result.headers_mut().append(header::SET_COOKIE, format!(
++                "{LOCAL_SCOPE}={scope}; Path={PREFIX}/; Max-Age=7200; Secure; HttpOnly; SameSite=Strict"
++            ).parse()?);
++            result.headers_mut().append(header::SET_COOKIE, format!(
++                "PBS-GW-Auth=; Path={PREFIX}/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"
++            ).parse()?);
++            return Ok(Some(result));
++        }
++        if matches!(stripped, "/_nas/login" | "/_nas/logout") {
++            if *req.method() != Method::POST || one_header(headers, "sec-fetch-site") != Some("same-origin") {
++                return Ok(Some(response(StatusCode::FORBIDDEN, "Same-origin action required.")));
++            }
++            let mut result = redirect(&format!("{PREFIX}/"));
++            let (cookie, age) = if stripped.ends_with("/login") {
++                if initial_owner()?.as_deref() == Some(account.userid.as_str()) && !account.admin {
++                    return Ok(Some(response(StatusCode::FORBIDDEN, "NAS administrator permission required.")));
++                }
++                provision(&account)?;
++                (Ticket::new(TICKET_PREFIX, &account.userid)?.sign(&session_key(), None)?, 7200)
++            } else { (String::new(), 0) };
++            result.headers_mut().append(header::SET_COOKIE, format!(
++                "{NAS_COOKIE}={cookie}; Path={PREFIX}/; Max-Age={age}; Secure; HttpOnly; SameSite=Strict"
++            ).parse()?);
++            return Ok(Some(result));
++        }
++        if stripped == "/" && !has_session && query != "local=1"
++            && (!local_scope || cookie_from_header(headers, "PBS-GW-Auth").is_none())
++        {
++            return Ok(Some(default_login(&account, headers)));
++        }
++        // Only pass cookies owned by this application on the NAS origin.
++        let original = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()).unwrap_or("");
++        let mut cookies: Vec<String> = original.split(';').map(str::trim)
++            .filter(|v| v.starts_with("PBSLangCookie=") || v.starts_with("PBSThemeCookie="))
++            .map(str::to_owned).collect();
++        if has_session {
++            let mut ticket = Ticket::new("PBS", &ApiTicket::Full(account.userid.clone()))?;
++            let auth = ticket.sign(crate::auth::private_auth_keyring(), None)?;
++            cookies.push(format!("{}={auth}", crate::auth::get_auth_cookie_name()));
++            req.headers_mut().insert(NAS_HEADER, account.userid.as_str().parse()?);
++        } else if let Some(cookie) = cookie_from_header(headers, "PBS-GW-Auth").filter(|_| local_scope) {
++            cookies.push(format!("{}={cookie}", crate::auth::get_auth_cookie_name()));
++        }
++        req.headers_mut().remove(header::COOKIE);
++        if !cookies.is_empty() { req.headers_mut().insert(header::COOKIE, cookies.join("; ").parse()?); }
++        req.headers_mut().insert(GATEWAY_HEADER, HeaderValue::from_static("1"));
++        *req.uri_mut() = if query.is_empty() { stripped.parse()? } else { format!("{stripped}?{query}").parse()? };
++    }
++    if privileged_route(req.uri().path(), req.method()) {
++        let (status, message) = if proxmox_auth_api::api::http_check_auth(req.headers(), req.method())
++            .is_ok_and(|id| allow_auth(&id, req.headers())) {
++            (StatusCode::NOT_IMPLEMENTED, "This operation is unavailable when PBS runs as an application user.")
++        } else { (StatusCode::UNAUTHORIZED, "Authentication required.") };
++        return Ok(Some(Response::builder().status(status)
++            .header(header::CONTENT_TYPE, "application/json")
++            .body(serde_json::json!({"data":null,"success":false,"message":message}).to_string().into())?));
++    }
++    Ok(None)
++}
++
++pub fn rewrite_gateway_response(response: &mut Response<Body>) {
++    let headers = response.headers_mut();
++    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
++    headers.remove("clear-site-data");
++    if let Some(location) = headers.get(header::LOCATION).and_then(|v| v.to_str().ok()) {
++        if location.starts_with('/') && !location.starts_with("//") && !location.starts_with(PREFIX) {
++            if let Ok(value) = format!("{PREFIX}{location}").parse() { headers.insert(header::LOCATION, value); }
++        }
++    }
++    let cookies: Vec<_> = headers.get_all(header::SET_COOKIE).iter().cloned().collect();
++    headers.remove(header::SET_COOKIE);
++    let name = crate::auth::get_auth_cookie_name();
++    for cookie in cookies {
++        let Ok(cookie) = cookie.to_str() else { continue; };
++        let cookie = cookie.replace("Path=/;", &format!("Path={PREFIX}/;"));
++        let cookie = if let Some(rest) = cookie.strip_prefix(&format!("{name}=")) {
++            format!("PBS-GW-Auth={rest}")
++        } else { cookie };
++        if let Ok(value) = HeaderValue::from_str(&cookie) { headers.append(header::SET_COOKIE, value); }
++    }
++}
++
++pub async fn serve_unix(server: &RestServer, path: &str, mode: u8) -> Result<(), Error> {
++    let listener = UnixListener::bind(path)?;
++    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
++    let graceful = hyper_util::server::graceful::GracefulShutdown::new();
++    loop {
++        tokio::select! {
++            accepted = listener.accept() => {
++                let (stream, _) = accepted?;
++                let service = server.api_service(&stream)?.with_package_mode(mode);
++                let watcher = graceful.watcher();
++                tokio::spawn(async move { let _ = service.serve(stream, Some(watcher)).await; });
++            }
++            _ = proxmox_daemon::shutdown_future() => break,
++        }
++    }
++    drop(listener);
++    std::fs::remove_file(path)?;
++    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), graceful.shutdown()).await;
++    Ok(())
++}
++
++pub fn ensure_default_datastore() -> Result<(), Error> {
++    let filename = pbs_config::datastore::DATASTORE_CFG_FILENAME;
++    if Path::new(filename).exists() {
++        return Ok(());
++    }
++    let lock = pbs_config::datastore::lock_config()?;
++    if Path::new(filename).exists() {
++        return Ok(());
++    }
++    let (config, _) = pbs_config::datastore::config()?;
++    let path = format!("{DATASTORES}/default");
++    let store = Path::new(&path);
++    check_datastore(store)?;
++    let chunks = store.join(".chunks");
++    // Preserve an abandoned empty bootstrap directory so an upgrade can finish setup.
++    // Stores with a lock file, chunks or snapshots go through PBS's normal verification.
++    if std::fs::symlink_metadata(&chunks).is_ok_and(|metadata| metadata.is_dir())
++        && std::fs::read_dir(&chunks)?.next().is_none()
++        && std::fs::read_dir(store)?.collect::<Result<Vec<_>, _>>()?.len() == 1
++    {
++        let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
++        std::fs::rename(store, Path::new(DATASTORES).join(format!(".default-incomplete-{timestamp}")))?;
++    }
++    let reuse = chunks.is_dir();
++    let datastore = serde_json::from_value(serde_json::json!({"name": "default", "path": path}))?;
++    crate::api2::config::datastore::do_create_datastore(lock, config, datastore, reuse, false)
++}
+diff --git a/src/server/auth.rs b/src/server/auth.rs
+index 1ea449a..c39a682 100644
+--- a/src/server/auth.rs
++++ b/src/server/auth.rs
+@@ -8,6 +8,9 @@ pub async fn check_pbs_auth(
+     method: &hyper::Method,
+ ) -> Result<(String, Box<dyn UserInformation + Sync + Send>), AuthError> {
+     let user_info = CachedUserInfo::new()?;
+-    proxmox_auth_api::api::http_check_auth(headers, method)
+-        .map(move |name| (name, Box::new(user_info) as _))
++    let name = proxmox_auth_api::api::http_check_auth(headers, method)?;
++    if !crate::package::allow_auth(&name, headers) {
++        return Err(AuthError::Generic(anyhow::anyhow!("invalid login realm")));
++    }
++    Ok((name, Box::new(user_info) as _))
+ }
+diff --git a/src/server/metric_collection/rrd.rs b/src/server/metric_collection/rrd.rs
+index 11699eb..f9b85b4 100644
+--- a/src/server/metric_collection/rrd.rs
++++ b/src/server/metric_collection/rrd.rs
+@@ -1,6 +1,6 @@
+ //! Round Robin Database cache
+ //!
+-//! RRD files are stored under `/var/lib/proxmox-backup/rrdb/`. Only a
++//! RRD files are stored under `/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/state/rrdb/`. Only a
+ //! single process may access and update those files, so we initialize
+ //! and update RRD data inside `proxmox-backup-proxy`.
+ 
+diff --git a/src/server/notifications/mod.rs b/src/server/notifications/mod.rs
+index c679676..0c33a18 100644
+--- a/src/server/notifications/mod.rs
++++ b/src/server/notifications/mod.rs
+@@ -83,7 +83,7 @@ fn ensure_notification_dirs(
+         .map_err(|err| format_err!("unable to open {} - {err}", base_dir_path.display()))?;
+ 
+     if base_created {
+-        nix::unistd::fchown(base_dir.as_raw_fd(), Some(backup_uid), Some(backup_gid)).map_err(
++        proxmox_sys::fs::fchown(base_dir.as_raw_fd(), Some(backup_uid), Some(backup_gid)).map_err(
+             |err| format_err!("unable to set owner of {} - {err}", base_dir_path.display()),
+         )?;
+     }
+@@ -102,7 +102,7 @@ fn ensure_queue_dir(
+     uid: Uid,
+     gid: Gid,
+ ) -> Result<(), Error> {
+-    const QUEUE_DIR_MODE: u32 = 0o3770;
++    const QUEUE_DIR_MODE: u32 = 0o0700;
+ 
+     let created = match nix::sys::stat::mkdirat(
+         Some(base_dir.as_raw_fd()),
+@@ -118,7 +118,7 @@ fn ensure_queue_dir(
+         .map_err(|err| format_err!("unable to open {} - {err}", queue_dir_path.display()))?;
+     let stat = nix::sys::stat::fstat(dir.as_raw_fd())?;
+ 
+-    let wrong_owner = stat.st_uid != uid.as_raw() || stat.st_gid != gid.as_raw();
++    let wrong_owner = stat.st_uid != uid.as_raw();
+     let wrong_mode = (stat.st_mode & 0o7777) != QUEUE_DIR_MODE;
+ 
+     if !created && (wrong_owner || wrong_mode) {
+@@ -129,7 +129,7 @@ fn ensure_queue_dir(
+     }
+ 
+     if wrong_owner {
+-        nix::unistd::fchown(dir.as_raw_fd(), Some(uid), Some(gid)).map_err(|err| {
++        proxmox_sys::fs::fchown(dir.as_raw_fd(), Some(uid), Some(gid)).map_err(|err| {
+             format_err!(
+                 "unable to set owner of {} - {err}",
+                 queue_dir_path.display()
+@@ -181,8 +181,8 @@ async fn migrate_leftover_notifications_loop() {
+ }
+ 
+ /// Move any left-over notifications from the old spool directory at
+-/// /var/lib/proxmox-backup/notifications to the new queue
+-/// at /var/lib/proxmox-backup/notifications/queue
++/// /var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/state/notifications to the new queue
++/// at /var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/state/notifications/queue
+ fn migrate_leftover_notifications() -> Result<(), Error> {
+     migrate_leftover_notifications_in(
+         Path::new(NOTIFICATION_BASE_DIR),
+diff --git a/src/server/report.rs b/src/server/report.rs
+index 297718d..81932bb 100644
+--- a/src/server/report.rs
++++ b/src/server/report.rs
+@@ -30,36 +30,36 @@ fn files() -> Vec<(&'static str, Vec<&'static str>)> {
+         ),
+         (
+             "Datastores & Remotes",
+-            vec!["/etc/proxmox-backup/datastore.cfg"],
++            vec!["/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/datastore.cfg"],
+         ),
+         (
+             "User & Access",
+             vec![
+-                "/etc/proxmox-backup/user.cfg",
+-                "/etc/proxmox-backup/acl.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/user.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/acl.cfg",
+             ],
+         ),
+-        ("Remotes", vec!["/etc/proxmox-backup/remote.cfg"]),
++        ("Remotes", vec!["/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/remote.cfg"]),
+         (
+             "Jobs",
+             vec![
+-                "/etc/proxmox-backup/sync.cfg",
+-                "/etc/proxmox-backup/prune.cfg",
+-                "/etc/proxmox-backup/verification.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/sync.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/prune.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/verification.cfg",
+             ],
+         ),
+         (
+             "Tape",
+             vec![
+-                "/etc/proxmox-backup/tape.cfg",
+-                "/etc/proxmox-backup/media-pool.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/tape.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/media-pool.cfg",
+             ],
+         ),
+         (
+             "Others",
+             vec![
+-                "/etc/proxmox-backup/node.cfg",
+-                "/etc/proxmox-backup/traffic-control.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/node.cfg",
++                "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/traffic-control.cfg",
+             ],
+         ),
+     ]
+diff --git a/src/tape/changer/mod.rs b/src/tape/changer/mod.rs
+index 1c5e6db..fda7554 100644
+--- a/src/tape/changer/mod.rs
++++ b/src/tape/changer/mod.rs
+@@ -364,14 +364,14 @@ fn save_changer_state_cache(changer: &str, state: &MtxStatus) -> Result<(), Erro
+ }
+ 
+ fn delete_changer_state_cache(changer: &str) {
+-    let mut path = PathBuf::from("/run/proxmox-backup/changer-state");
++    let mut path = PathBuf::from("/dev/shm/appstore.proxmox.pbs/changer-state");
+     path.push(changer);
+ 
+     let _ = std::fs::remove_file(&path); // ignore errors
+ }
+ 
+ fn load_changer_state_cache(changer: &str) -> Result<Option<MtxStatus>, Error> {
+-    let mut path = PathBuf::from("/run/proxmox-backup/changer-state");
++    let mut path = PathBuf::from("/dev/shm/appstore.proxmox.pbs/changer-state");
+     path.push(changer);
+ 
+     let data = match file_read_optional_string(&path)? {
+diff --git a/src/tape/encryption_keys.rs b/src/tape/encryption_keys.rs
+index 353f8e5..a1d9413 100644
+--- a/src/tape/encryption_keys.rs
++++ b/src/tape/encryption_keys.rs
+@@ -59,9 +59,9 @@ impl EncryptionKeyInfo {
+     }
+ }
+ 
+-pub const TAPE_KEYS_FILENAME: &str = "/etc/proxmox-backup/tape-encryption-keys.json";
+-pub const TAPE_KEY_CONFIG_FILENAME: &str = "/etc/proxmox-backup/tape-encryption-key-config.json";
+-pub const TAPE_KEYS_LOCKFILE: &str = "/etc/proxmox-backup/.tape-encryption-keys.lck";
++pub const TAPE_KEYS_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/tape-encryption-keys.json";
++pub const TAPE_KEY_CONFIG_FILENAME: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/tape-encryption-key-config.json";
++pub const TAPE_KEYS_LOCKFILE: &str = "/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/.tape-encryption-keys.lck";
+ 
+ /// Load tape encryption keys (plain, unprotected keys)
+ pub fn load_keys() -> Result<(HashMap<Fingerprint, EncryptionKeyInfo>, [u8; 32]), Error> {
+diff --git a/src/tools/disks/mod.rs b/src/tools/disks/mod.rs
+index 2fb479c..ae63947 100644
+--- a/src/tools/disks/mod.rs
++++ b/src/tools/disks/mod.rs
+@@ -1364,31 +1364,16 @@ pub fn get_fs_uuid(disk: &Disk) -> Result<String, Error> {
+ }
+ 
+ /// Mount a disk by its UUID and the mount point.
+-pub fn mount_by_uuid(uuid: &str, mount_point: &Path) -> Result<(), Error> {
+-    let mut command = std::process::Command::new("mount");
+-    command.arg(format!("UUID={uuid}"));
+-    command.arg(mount_point);
+-
+-    proxmox_sys::command::run_command(command, None)?;
+-    Ok(())
++pub fn mount_by_uuid(_uuid: &str, _mount_point: &Path) -> Result<(), Error> {
++    Err(crate::package::unsupported())
+ }
+ 
+ /// Create bind mount.
+-pub fn bind_mount(path: &Path, target: &Path) -> Result<(), Error> {
+-    let mut command = std::process::Command::new("mount");
+-    command.arg("--bind");
+-    command.arg(path);
+-    command.arg(target);
+-
+-    proxmox_sys::command::run_command(command, None)?;
+-    Ok(())
++pub fn bind_mount(_path: &Path, _target: &Path) -> Result<(), Error> {
++    Err(crate::package::unsupported())
+ }
+ 
+ /// Unmount a disk by its mount point.
+-pub fn unmount_by_mountpoint(path: &Path) -> Result<(), Error> {
+-    let mut command = std::process::Command::new("umount");
+-    command.arg(path);
+-
+-    proxmox_sys::command::run_command(command, None)?;
+-    Ok(())
++pub fn unmount_by_mountpoint(_path: &Path) -> Result<(), Error> {
++    Err(crate::package::unsupported())
+ }
+diff --git a/src/traffic_control_cache.rs b/src/traffic_control_cache.rs
+index 02c9917..681252f 100644
+--- a/src/traffic_control_cache.rs
++++ b/src/traffic_control_cache.rs
+@@ -47,7 +47,7 @@ pub struct TrafficStat {
+     pub rate_out: u64,
+ }
+ 
+-/// Cache rules from `/etc/proxmox-backup/traffic-control.cfg`
++/// Cache rules from `/var/apps/appstore.proxmox.pbs/shares/appstore.proxmox.pbs/config/traffic-control.cfg`
+ /// together with corresponding rate limiter implementation.
+ pub struct TrafficControlCache {
+     // use shared memory to make it work with daemon restarts

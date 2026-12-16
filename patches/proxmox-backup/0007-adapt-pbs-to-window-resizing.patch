@@ -1,0 +1,158 @@
+diff --git a/www/Dashboard.js b/www/Dashboard.js
+index 677491b..c30dd9e 100644
+--- a/www/Dashboard.js
++++ b/www/Dashboard.js
+@@ -147,7 +147,7 @@ Ext.define('PBS.Dashboard', {
+                 if (key !== 'summarycolumns') {
+                     return;
+                 }
+-                Proxmox.Utils.updateColumns(view);
++                Proxmox.Utils.updateColumnWidth(view, 1080);
+             });
+         },
+     },
+@@ -217,7 +217,7 @@ Ext.define('PBS.Dashboard', {
+ 
+     listeners: {
+         resize: function (panel) {
+-            Proxmox.Utils.updateColumns(panel);
++            Proxmox.Utils.updateColumnWidth(panel, 1080);
+         },
+     },
+ 
+@@ -229,7 +229,7 @@ Ext.define('PBS.Dashboard', {
+ 
+     bodyPadding: '20 0 0 20',
+ 
+-    minWidth: 700,
++    minWidth: 0,
+ 
+     defaults: {
+         columnWidth: 0.49,
+diff --git a/www/MainView.js b/www/MainView.js
+index c8e4ab6..6a68f8e 100644
+--- a/www/MainView.js
++++ b/www/MainView.js
+@@ -150,6 +150,28 @@ Ext.define('PBS.MainView', {
+ 
+             PBS.data.RunningTasksStore.startUpdate();
+             me.lookupReference('usernameinfo').setText(Proxmox.UserName);
++            const nav = view.down('[region=west]');
++            const compact = view.down('#navToggle');
++            const adapt = (panel, width) => {
++                Ext.suspendLayouts();
++                try {
++                    const narrow = width < 880;
++                    if (narrow !== panel.compactNavigation) {
++                        panel.compactNavigation = narrow;
++                        nav.setVisible(!narrow);
++                        compact.setVisible(narrow);
++                    }
++                    view.down('versioninfo').setVisible(width >= 800);
++                    view.down('proxmoxLogoSvg').setVisible(width >= 625);
++                    view.down('#helpLink').setText(width >= 700 ? gettext('Documentation') : '');
++                } finally {
++                    Ext.resumeLayouts(true);
++                }
++            };
++            view.on('resize', adapt, null, { onFrame: 1 });
++            me.lookupReference('navtree').on('itemclick', () => {
++                if (view.compactNavigation) nav.hide();
++            });
+ 
+             // show login on requestexception
+             // fixme: what about other errors
+@@ -221,6 +243,17 @@ Ext.define('PBS.MainView', {
+             margin: '2 0 2 5',
+             height: 38,
+             items: [
++                {
++                    xtype: 'button',
++                    itemId: 'navToggle',
++                    hidden: true,
++                    iconCls: 'fa fa-bars',
++                    tooltip: gettext('Navigation'),
++                    handler: (button) => {
++                        const nav = button.up('mainview').down('[region=west]');
++                        nav.setVisible(nav.hidden);
++                    },
++                },
+                 {
+                     xtype: 'proxmoxLogoSvg',
+                     prefix: 'widgettoolkit',
+@@ -243,6 +276,8 @@ Ext.define('PBS.MainView', {
+                     cls: 'x-btn-default-toolbar-small proxmox-inline-button',
+                     iconCls: 'fa fa-book x-btn-icon-el-default-toolbar-small ',
+                     text: gettext('Documentation'),
++                    itemId: 'helpLink',
++                    tooltip: gettext('Documentation'),
+                     href: '/docs/index.html',
+                     margin: '0 5 0 0',
+                 },
+@@ -302,6 +337,7 @@ Ext.define('PBS.MainView', {
+                                 let enabled = false;
+                                 const win = Ext.create('Ext.window.Window', {
+                                     title: 'HTTPS 8007', modal: true, bodyPadding: 14,
++                                    constrain: true,
+                                     width: Math.min(410, Ext.getBody().getViewSize().width - 24),
+                                     layout: 'anchor',
+                                     items: [
+@@ -338,6 +374,10 @@ Ext.define('PBS.MainView', {
+                                 };
+                                 toggle.on('change', (_, value) => update(value ? '/enable' : '/disable'));
+                                 win.show();
++                                win.mon(Ext.GlobalEvents, 'resize', () => {
++                                    win.setWidth(Math.min(410, Ext.getBody().getViewSize().width - 24));
++                                    win.center();
++                                }, win, { onFrame: 1 });
+                                 update();
+                             },
+                         },
+diff --git a/www/ServerStatus.js b/www/ServerStatus.js
+index 9a4ad07..090c4c3 100644
+--- a/www/ServerStatus.js
++++ b/www/ServerStatus.js
+@@ -198,10 +198,10 @@ Ext.define('PBS.ServerStatus', {
+             xtype: 'container',
+             itemId: 'itemcontainer',
+             layout: 'column',
+-            minWidth: 700,
++            minWidth: 0,
+             listeners: {
+                 resize: function (panel) {
+-                    Proxmox.Utils.updateColumns(panel);
++                    Proxmox.Utils.updateColumnWidth(panel, 1080);
+                 },
+             },
+             defaults: {
+@@ -295,7 +295,7 @@ Ext.define('PBS.ServerStatus', {
+             if (key !== 'summarycolumns') {
+                 return;
+             }
+-            Proxmox.Utils.updateColumns(me.getComponent('itemcontainer'));
++            Proxmox.Utils.updateColumnWidth(me.getComponent('itemcontainer'), 1080);
+         });
+     },
+ });
+diff --git a/www/datastore/Summary.js b/www/datastore/Summary.js
+index b7f7856..265d059 100644
+--- a/www/datastore/Summary.js
++++ b/www/datastore/Summary.js
+@@ -478,7 +478,7 @@ Ext.define('PBS.DataStoreSummary', {
+             this.infoStore.stopUpdate();
+         },
+         resize: function (panel) {
+-            Proxmox.Utils.updateColumns(panel);
++            Proxmox.Utils.updateColumnWidth(panel, 1080);
+         },
+     },
+ 
+@@ -559,7 +559,7 @@ Ext.define('PBS.DataStoreSummary', {
+             if (!me.rendered) {
+                 return;
+             }
+-            Proxmox.Utils.updateColumns(me);
++            Proxmox.Utils.updateColumnWidth(me, 1080);
+         });
+ 
+         me.callParent();

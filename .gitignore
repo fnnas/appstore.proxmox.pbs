@@ -6,7 +6,8 @@ Thumbs.db
 Desktop.ini
 
 # Local source checkouts, build caches and packages
-/upstream/
+/upstream/*
+!/upstream/proxmox-backup/
 /.build/
 /dist/
 /target/

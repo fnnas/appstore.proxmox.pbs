@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+base=$(cd -- "$(dirname -- "$0")" && pwd -P)
+case ${1:-} in
+    proxmox-backup-api|proxmox-backup-proxy|proxmox-backup-manager) ;;
+    *) exit 2 ;;
+esac
+binary=$1
+shift
+exec "$base/lib/ld-linux-x86-64.so.2" --inhibit-cache --library-path "$base/lib" "$base/bin/$binary" "$@"

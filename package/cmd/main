@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+fail() {
+    printf '%s\n' "$1" >&2
+    if [[ -n ${TRIM_TEMP_LOGFILE:-} ]]; then printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE"; fi
+    return 1
+}
+
+root=/var/apps/appstore.proxmox.pbs
+share_alias=$root/shares/appstore.proxmox.pbs
+runtime=/dev/shm/appstore.proxmox.pbs
+target=${TRIM_APPDEST:-$root/target}
+
+require_user() {
+    [[ $(id -un) == appstore-proxmox-pbs && $(id -u) != 0 ]] || fail 'PBS must run as its application user.'
+}
+
+prepare_directory() {
+    local parent=$1
+    [[ ! -L $parent ]] || fail "Invalid application directory: $parent" || return 1
+    mkdir -p -- "$parent" || return 1
+    [[ -O $parent ]] || fail "Invalid application directory owner: $parent" || return 1
+    chmod 700 -- "$parent"
+}
+
+prepare_share() {
+    local share=${TRIM_DATA_SHARE_PATHS:-}
+    share=${share%%:*}
+    [[ -n $share && -d $share && -d $share_alias && $share -ef $share_alias && -w $share ]] ||
+        fail 'The application data share is missing or is not writable.' || return 1
+    local parent
+    for parent in "$share_alias/config" "$share_alias/datastores" "$share_alias/state" "$share_alias/state/log"; do
+        prepare_directory "$parent" || return 1
+    done
+}
+
+matches_daemon() {
+    local name=$1 pid=$2 base=$3
+    local -a args=()
+    [[ $pid =~ ^[1-9][0-9]*$ && -O /proc/$pid && -r /proc/$pid/cmdline ]] || return 1
+    # Match the exact launcher in app/run-pbs. A path in another command's
+    # arguments does not identify a PBS daemon.
+    mapfile -d '' -t args 2>/dev/null < "/proc/$pid/cmdline" || return 1
+    [[ ${#args[@]} == 5 && ${args[0]} == "$base/lib/ld-linux-x86-64.so.2" &&
+        ${args[1]} == --inhibit-cache && ${args[2]} == --library-path &&
+        ${args[3]} == "$base/lib" && ${args[4]} == "$base/bin/proxmox-backup-$name" ]]
+}
+
+daemon_pid() {
+    local pid
+    [[ -r $runtime/$1.pid ]] || return 1
+    read -r pid < "$runtime/$1.pid" || [[ -n $pid ]] || return 1
+    matches_daemon "$1" "$pid" "$2" || return 1
+    printf '%s\n' "$pid"
+}
+
+stop_one() {
+    local name=$1 pid i base entry
+    local -a pids=()
+    base=$(readlink -f -- "$target") || return 1
+    if pid=$(daemon_pid "$name" "$base"); then
+        pids+=("$pid")
+    else
+        # Losing a PID file must not leave an old listener running on restart.
+        for entry in /proc/[0-9]*; do
+            pid=${entry##*/}
+            if matches_daemon "$name" "$pid" "$base"; then pids+=("$pid"); fi
+        done
+    fi
+    for pid in "${pids[@]}"; do
+        matches_daemon "$name" "$pid" "$base" || continue
+        kill -TERM "$pid" 2>/dev/null || true
+        for ((i=0; i<120; i++)); do
+            matches_daemon "$name" "$pid" "$base" || break
+            sleep 0.25
+        done
+        if matches_daemon "$name" "$pid" "$base"; then
+            fail "PBS $name did not stop in time. Active tasks may still be running."
+            return 1
+        fi
+    done
+    rm -f -- "$runtime/$name.pid"
+}
+
+status() {
+    local base
+    base=$(readlink -f -- "$target") || return 1
+    [[ -S $runtime/api.sock && -S $target/app.sock ]] &&
+        daemon_pid api "$base" >/dev/null && daemon_pid proxy "$base" >/dev/null
+}
+
+start_one() {
+    local name=$1 socket=$2 pid i base
+    base=$(readlink -f -- "$target") || return 1
+    "$target/run-pbs" "proxmox-backup-$name" 9>&- >> "$share_alias/state/log/lifecycle.log" 2>&1 &
+    pid=$!
+    for ((i=0; i<1200; i++)); do
+        if [[ -S $socket && $(daemon_pid "$name" "$base") == "$pid" ]]; then return 0; fi
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    kill -TERM "$pid" 2>/dev/null || true
+    fail "PBS $name did not start. See state/log/lifecycle.log in the application data share."
+}
+
+start() {
+    if status; then return 0; fi
+    stop_one proxy && stop_one api || return 1
+    rm -f -- "$runtime/api.sock" "$target/app.sock" "$runtime/direct.ready"
+    start_one api "$runtime/api.sock" || return 1
+    if ! start_one proxy "$target/app.sock"; then
+        stop_one api || true
+        return 1
+    fi
+}
+
+stop() {
+    stop_one proxy && stop_one api || return 1
+    rm -f -- "$runtime/api.sock" "$target/app.sock" "$runtime/direct.ready"
+}
+
+
+require_user || exit 1
+case ${1:-} in
+    status) status && exit 0; exit 3 ;;
+    start|stop)
+        # A lost data volume must not prevent us from stopping the daemons.
+        prepare_directory "$runtime" || exit 1
+        [[ $(stat -f -c %T -- "$runtime") == tmpfs ]] || fail 'PBS needs an application-owned tmpfs runtime directory.'
+        exec 9>"$runtime/lifecycle.lock"
+        flock -x 9 || exit 1
+        if [[ $1 == start ]]; then prepare_share || exit 1; fi
+        "$1"
+        ;;
+    *) fail 'Unknown service operation.'; exit 1 ;;
+esac

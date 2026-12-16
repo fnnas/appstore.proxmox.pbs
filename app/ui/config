@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "appstore.proxmox.pbs.main": {
+      "title": "Proxmox Backup Server",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/appstore-proxmox-pbs",
+      "gatewaySocket": "app.sock",
+      "url": "/app/appstore-proxmox-pbs/",
+      "allUsers": true
+    }
+  }
+}

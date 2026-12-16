@@ -1,0 +1,3 @@
+[manifest]
+desc="Proxmox Backup Server（PBS）是为 Proxmox VE（PVE）设计的备份服务器。将 NAS 添加为 PVE 的备份存储后，即可在 PVE 中为虚拟机和 LXC 容器设置定时备份，并选择备份时间点进行恢复。PBS 支持增量备份和重复数据删除，可减少传输量和存储占用，还能定期校验备份的完整性。你也可以使用 Proxmox Backup Client 备份 Linux 主机上的文件和目录。从 NAS 桌面打开 PBS 可使用当前账号管理备份。接入 PVE 前，请在 PBS 账号菜单中开启「HTTPS 8007」，并为 PVE 配置独立的 PBS 账号或 API 令牌。"
+changelog="首发原生应用包，支持目录数据存储和可选的 HTTPS 直连。"

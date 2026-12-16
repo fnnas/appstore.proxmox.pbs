@@ -1,0 +1,20 @@
+diff --git a/pbs-datastore/src/chunk_store.rs b/pbs-datastore/src/chunk_store.rs
+--- a/pbs-datastore/src/chunk_store.rs
++++ b/pbs-datastore/src/chunk_store.rs
+@@ -906,9 +906,15 @@ impl ChunkStore {
+         match nix::sys::stat::stat(path.as_ref()) {
+             Ok(stat) => {
+                 let backup_user = proxmox_product_config::get_api_user();
++                // The application launches PBS with umask 077. Reusing its own
++                // store must not require making private directories group-readable.
++                let mode = stat.st_mode & 0o777;
++                let private_dir = matches!(file_mode, 0o755 | 0o750)
++                    && stat.st_mode & libc::S_IFMT == libc::S_IFDIR
++                    && mode == 0o700;
+                 if stat.st_uid != u32::from(backup_user.uid)
+-                    || stat.st_mode & 0o777 != file_mode
++                    || (mode != file_mode && !private_dir)
+                 {
+                     bail!(
+                         "unable to open existing chunk store path {:?} - permissions or owner not correct",
+                         path.as_ref(),

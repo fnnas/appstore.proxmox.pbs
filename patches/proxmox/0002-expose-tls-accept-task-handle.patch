@@ -1,0 +1,38 @@
+diff --git a/proxmox-rest-server/src/connection.rs b/proxmox-rest-server/src/connection.rs
+index 5bb7eb3..f6aa766 100644
+--- a/proxmox-rest-server/src/connection.rs
++++ b/proxmox-rest-server/src/connection.rs
+@@ -271,11 +271,24 @@ impl AcceptBuilder {
+     ) -> (
+         ReceiverStream<Result<ClientStreamResult, Error>>,
+         ReceiverStream<Result<InsecureClientStreamResult, Error>>,
++    ) {
++        let (secure, insecure, _) = self.controlled_tls(listener, acceptor);
++        (secure, insecure)
++    }
++
++    pub fn controlled_tls(
++        self,
++        listener: TcpListener,
++        acceptor: Arc<Mutex<SslAcceptor>>,
++    ) -> (
++        ReceiverStream<Result<ClientStreamResult, Error>>,
++        ReceiverStream<Result<InsecureClientStreamResult, Error>>,
++        tokio::task::AbortHandle,
+     ) {
+         let (secure_sender, secure_receiver) = mpsc::channel(self.max_pending_accepts);
+         let (insecure_sender, insecure_receiver) = mpsc::channel(self.max_pending_accepts);
+ 
+-        tokio::spawn(self.accept_connections(
++        let task = tokio::spawn(self.accept_connections(
+             listener,
+             acceptor,
+             (secure_sender, insecure_sender).into(),
+@@ -284,6 +297,7 @@ impl AcceptBuilder {
+         (
+             ReceiverStream::new(secure_receiver),
+             ReceiverStream::new(insecure_receiver),
++            task.abort_handle(),
+         )
+     }
+ }

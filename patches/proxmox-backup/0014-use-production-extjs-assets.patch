@@ -1,0 +1,18 @@
+diff --git a/www/index.hbs b/www/index.hbs
+index 9c2f000..e028240 100644
+--- a/www/index.hbs
++++ b/www/index.hbs
+@@ -31,13 +31,8 @@
+         function npgettext(context, singular, plural, count) { return count === 1 ? singular : plural; }
+     </script>
+     {{/if}}
+-    {{#if debug}}
+-    <script type="text/javascript" src="{{ basePath }}/extjs/ext-all-debug.js"></script>
+-    <script type="text/javascript" src="{{ basePath }}/extjs/charts-debug.js"></script>
+-    {{else}}
+     <script type="text/javascript" src="{{ basePath }}/extjs/ext-all.js"></script>
+     <script type="text/javascript" src="{{ basePath }}/extjs/charts.js"></script>
+-    {{/if}}
+     <script type="text/javascript">
+     Proxmox = {
+ 	Setup: { auth_cookie_name: 'PBSAuthCookie' },

@@ -1,0 +1,4 @@
+[submodule "upstream/proxmox-backup"]
+	path = upstream/proxmox-backup
+	url = https://git.proxmox.com/git/proxmox-backup.git
+	shallow = true

@@ -1,0 +1,49 @@
+diff --git a/www/datastore/DataStoreList.js b/www/datastore/DataStoreList.js
+index cd6814f..09c2d68 100644
+--- a/www/datastore/DataStoreList.js
++++ b/www/datastore/DataStoreList.js
+@@ -18,7 +18,7 @@ Ext.define('PBS.datastore.DataStoreList', {
+ 
+     updateTasks: function (taskStore, records, success) {
+         let me = this;
+-        if (!success) {
++        if (!success || me.destroying || me.destroyed || !me.isVisible(true)) {
+             return;
+         }
+ 
+@@ -74,7 +74,7 @@ Ext.define('PBS.datastore.DataStoreList', {
+ 
+     updateStores: function (usageStore, records, success) {
+         let me = this;
+-        if (!success) {
++        if (!success || me.destroying || me.destroyed || !me.isVisible(true)) {
+             return;
+         }
+ 
+@@ -131,6 +131,7 @@ Ext.define('PBS.datastore.DataStoreList', {
+             },
+         ];
+         me.datastores = {};
++        me.tasks = {};
+         // todo make configurable?
+         me.since = (Date.now() / 1000 - 30 * 24 * 3600).toFixed(0);
+ 
+diff --git a/www/datastore/DataStoreListSummary.js b/www/datastore/DataStoreListSummary.js
+index a4c98c5..79a4357 100644
+--- a/www/datastore/DataStoreListSummary.js
++++ b/www/datastore/DataStoreListSummary.js
+@@ -85,7 +85,13 @@ Ext.define('PBS.datastore.DataStoreListSummary', {
+         }
+ 
+         let usagePanel = me.lookup('usage');
+-        usagePanel.updateValue(usage, usagetext);
++        if (usagePanel.rendered) {
++            usagePanel.updateValue(usage, usagetext);
++        } else {
++            usagePanel.on('afterrender', () => usagePanel.updateValue(usage, usagetext), null, {
++                single: true,
++            });
++        }
+ 
+         let estimate = PBS.Utils.render_estimate(statusData['estimated-full-date'], null, {
+             data: statusData,
